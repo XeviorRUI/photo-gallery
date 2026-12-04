@@ -621,6 +621,11 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; }
 }
 
 @media (max-width: 720px) {
+  .focus-backdrop {
+    background: var(--bg) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
   .topbar { padding: 18px 18px 56px; }
   .site-title { font-size: 19px; }
   .site-sub { font-size: 12px; }
@@ -635,6 +640,8 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; }
     border-radius: 0;
     background: transparent;
     box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     transform: none;
     -webkit-tap-highlight-color: transparent;
   }
@@ -650,6 +657,11 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; }
 }
 
 /* Touch devices use invisible full-height edge targets even in landscape/tablets. */
+html.touch-ui .focus-backdrop {
+  background: var(--bg) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
 html.touch-ui .lb-nav {
   top: 0;
   width: 64px;
@@ -660,6 +672,8 @@ html.touch-ui .lb-nav {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   transform: none;
   -webkit-tap-highlight-color: transparent;
 }
