@@ -390,6 +390,14 @@ button {
   opacity: 0;
   transition: opacity 0.5s ease;
 }
+.focus-photo.is-hdr-closing > img:not(.focus-hdr) {
+  opacity: 1;
+  transition: opacity 0.5s ease;
+}
+.focus-photo.is-hdr-closing img.focus-hdr {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
 
 /* ---------- Lightbox controls ---------- */
 .lb-btn {
@@ -575,7 +583,9 @@ button {
   .lb-btn,
   .lb-rating,
   .lb-info,
-  .focus-photo.is-hdr-applied > img:not(.focus-hdr) { transition: none; }
+  .focus-photo.is-hdr-applied > img:not(.focus-hdr),
+  .focus-photo.is-hdr-closing > img:not(.focus-hdr),
+  .focus-photo.is-hdr-closing img.focus-hdr { transition: none; }
 }
 
 @media (max-width: 720px) {

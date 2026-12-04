@@ -949,14 +949,19 @@
       layer.addEventListener('error', function () {
         overlay.hdrFailed = true;
         layer.remove();
-        if (overlay.isConnected) upgradeOverlaySdr(overlay, index);
+        if (overlay.isConnected && !overlay.classList.contains('is-hdr-closing')) {
+          upgradeOverlaySdr(overlay, index);
+        }
       }, { once: true });
       layer.addEventListener('load', function () {
         if (!overlay.isConnected) return;
+        if (overlay.classList.contains('is-hdr-closing')) return;
         // Fade the SDR layer away as soon as the HDR bitmap is ready, so the
         // reveal runs during the opening/switch flight instead of after it.
         requestAnimationFrame(function () {
-          if (overlay.isConnected) overlay.classList.add('is-hdr-applied');
+          if (overlay.isConnected && !overlay.classList.contains('is-hdr-closing')) {
+            overlay.classList.add('is-hdr-applied');
+          }
         });
       }, { once: true });
       overlay.appendChild(layer);
@@ -1776,6 +1781,8 @@
     await preparedCloseView;
     if (token !== scene.token || scene.mode !== 'closing') return;
     scheduleCloseCover();
+    // Crossfade the HDR range back to SDR while the photo flies back to the wall.
+    if (activeOverlay) activeOverlay.classList.add('is-hdr-closing');
 
     const backdropAnimation = animateBackdrop(true, false, CLOSE_BACKDROP_MS);
     const animations = [
