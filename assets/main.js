@@ -862,6 +862,13 @@
     return GalleryImages.source(items[index], Math.max(height, height * aspect) * (window.devicePixelRatio || 1), true);
   }
 
+  // Detail view only: the wall keeps the SDR JPEG, and the focused overlay
+  // upgrades to the AVIF with an HDR gain map when the build produced one.
+  function hdrSource(index) {
+    const item = items[index];
+    return item && typeof item.hdr === 'string' && item.hdr ? item.hdr : null;
+  }
+
   function cancelledImageError() {
     return Object.assign(new Error('Scene cancelled'), { name: 'AbortError' });
   }
@@ -912,6 +919,30 @@
   }
 
   function upgradeOverlay(overlay, index) {
+    const hdr = hdrSource(index);
+    if (hdr) {
+      // Preload the HDR AVIF before swapping it into the live overlay. Browsers
+      // without AVIF support fall through to the normal SDR detail path.
+      const probe = new Image();
+      probe.decoding = 'async';
+      probe.onload = function () {
+        if (!overlay.isConnected) return;
+        const image = overlay.querySelector('img');
+        if (!image) return;
+        image.onerror = function () {
+          image.onerror = null;
+          upgradeOverlaySdr(overlay, index);
+        };
+        image.src = hdr;
+      };
+      probe.onerror = function () { upgradeOverlaySdr(overlay, index); };
+      probe.src = hdr;
+      return;
+    }
+    upgradeOverlaySdr(overlay, index);
+  }
+
+  function upgradeOverlaySdr(overlay, index) {
     const src = detailSource(index);
     loadDetailImage(src, scene.signal).then(function (detail) {
       if (!overlay.isConnected) { URL.revokeObjectURL(detail.url); return; }
@@ -2177,7 +2208,7 @@
 
   function openPhotoOnlyView() {
     if (scene.mode !== 'focused' || activeIndex < 0 || !activeOverlay) return;
-    const src = detailSource(activeIndex);
+    const src = hdrSource(activeIndex) || detailSource(activeIndex);
     if (!src) return;
     let url;
     try { url = new URL(src, location.href).href; } catch (_) { return; }
