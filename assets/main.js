@@ -83,11 +83,50 @@
   const focusLayer = $('#focusLayer');
   const lbTitle = $('#lbTitle');
   const lbCat = $('#lbCat');
+  const lbHdr = $('#lbHdr');
   const lbChips = $('#lbChips');
   const lbInfo = $('#lbInfo');
   const lbRating = $('#lbRating');
   const lbRatingStars = lbRating ? Array.from(lbRating.querySelectorAll('.lb-star')) : [];
   const ratings = new Map();
+
+  // HDR capability has two independent parts: the browser must render AVIF
+  // gain maps, and the current display must actually be in HDR mode. Chrome/
+  // Edge 137+ and Safari 26+ render the gain-map files we build.
+  const hdrDisplayQuery = window.matchMedia ? window.matchMedia('(dynamic-range: high)') : null;
+  function browserSupportsHdrGainMap() {
+    const ua = navigator.userAgent || '';
+    if (/Firefox|FxiOS/i.test(ua)) return false;
+    const edge = /Edg\/(\d+)/.exec(ua);
+    if (edge) return Number(edge[1]) >= 137;
+    const chrome = /(?:Chrome|Chromium)\/(\d+)/.exec(ua);
+    if (chrome) return Number(chrome[1]) >= 137;
+    const safari = /Version\/(\d+)(?:\.\d+)?.*Safari\//.exec(ua);
+    if (safari) return Number(safari[1]) >= 26;
+    return false;
+  }
+  const hdrBrowserSupported = browserSupportsHdrGainMap();
+  function hdrDisplayActive() {
+    return hdrBrowserSupported && !!hdrDisplayQuery && hdrDisplayQuery.matches;
+  }
+  function updateHdrBadge(item) {
+    if (!lbHdr) return;
+    const hasHdr = !!(item && typeof item.hdr === 'string' && item.hdr);
+    lbHdr.hidden = !hasHdr;
+    if (!hasHdr) return;
+    const active = hdrDisplayActive();
+    lbHdr.textContent = active ? 'HDR' : 'HDR ready';
+    lbHdr.title = active ? 'HDR photograph' : 'HDR version available';
+  }
+  function refreshHdrMode() {
+    document.documentElement.classList.toggle('hdr-display', hdrDisplayActive());
+    if (activeIndex >= 0 && items[activeIndex]) updateHdrBadge(items[activeIndex]);
+  }
+  if (hdrDisplayQuery) {
+    if (hdrDisplayQuery.addEventListener) hdrDisplayQuery.addEventListener('change', refreshHdrMode);
+    else if (hdrDisplayQuery.addListener) hdrDisplayQuery.addListener(refreshHdrMode);
+  }
+  document.documentElement.classList.toggle('hdr-display', hdrDisplayActive());
 
   const data = (typeof window.GALLERY_DATA !== 'undefined' && window.GALLERY_DATA) || null;
   const allItems = GalleryCatalog.normalize(data);
@@ -1945,6 +1984,7 @@
     stopChipsFling();
     lbChips.scrollLeft = 0;
     renderRating(item);
+    updateHdrBadge(item);
   }
 
   function addChip(key, value) {
