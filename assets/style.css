@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    Photography portfolio visual system
    ============================================================ */
 
@@ -615,9 +615,22 @@ html.hdr-display .lb-star.is-preview .star-hdr { opacity: 1; }
   .site-title { font-size: 19px; }
   .site-sub { font-size: 12px; }
   .meta { padding-left: 12px; font-size: 12px; }
-  .lb-nav { width: 38px; height: 38px; }
-  .lb-prev { left: 8px; }
-  .lb-next { right: 8px; }
+  .lb-nav {
+    top: 50%;
+    width: 64px;
+    height: 168px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: translateY(-50%);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lb-nav svg { display: none; }
+  .lb-nav:hover, .lb-nav:active { background: transparent; transform: translateY(-50%); }
+  .lb-prev { left: 0; }
+  .lb-next { right: 0; }
   .lb-close { top: 12px; right: 14px; }
   .lb-star { width: 42px; height: 42px; }
   .star-hdr { width: 62px; height: 62px; }
