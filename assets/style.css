@@ -477,7 +477,7 @@ button {
   position: absolute;
   left: 50%;
   top: 50%;
-  z-index: 0;
+  z-index: 2;
   width: 58px;
   height: 58px;
   transform: translate(-50%, -50%);
@@ -620,6 +620,7 @@ html.hdr-display .lb-star.is-preview .star-hdr { opacity: 1; }
   .lb-next { right: 8px; }
   .lb-close { top: 12px; right: 14px; }
   .lb-star { width: 42px; height: 42px; }
+  .star-hdr { width: 62px; height: 62px; }
   .lb-info { padding: 12px 16px 20px; gap: 8px; }
   .lb-title { font-size: 19px; }
   .hint { display: none; }
