@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    Photography portfolio visual system
    ============================================================ */
 
@@ -477,7 +477,7 @@ button {
   position: absolute;
   left: 50%;
   top: 50%;
-  z-index: 2;
+  z-index: 0;
   width: 58px;
   height: 58px;
   transform: translate(-50%, -50%);
@@ -489,6 +489,8 @@ button {
 }
 html.hdr-display .lb-star.is-on .star-hdr,
 html.hdr-display .lb-star.is-preview .star-hdr { opacity: 1; }
+html.hdr-display .lb-star.is-on svg,
+html.hdr-display .lb-star.is-preview svg { fill: transparent; }
 .lb-nav { top: 50%; transform: translateY(-50%); }
 .lb-prev { left: 24px; }
 .lb-next { right: 24px; }
@@ -616,19 +618,20 @@ html.hdr-display .lb-star.is-preview .star-hdr { opacity: 1; }
   .site-sub { font-size: 12px; }
   .meta { padding-left: 12px; font-size: 12px; }
   .lb-nav {
-    top: 50%;
+    top: 0;
     width: 64px;
-    height: 168px;
+    height: 100%;
+    z-index: 3;
     padding: 0;
     border: 0;
     border-radius: 0;
     background: transparent;
     box-shadow: none;
-    transform: translateY(-50%);
+    transform: none;
     -webkit-tap-highlight-color: transparent;
   }
   .lb-nav svg { display: none; }
-  .lb-nav:hover, .lb-nav:active { background: transparent; transform: translateY(-50%); }
+  .lb-nav:hover, .lb-nav:active { background: transparent; transform: none; }
   .lb-prev { left: 0; }
   .lb-next { right: 0; }
   .lb-close { top: 12px; right: 14px; }
