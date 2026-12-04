@@ -869,6 +869,21 @@
     return item && typeof item.hdr === 'string' && item.hdr ? item.hdr : null;
   }
 
+  // Start the HDR fetch as soon as a photograph is chosen, so the SDR→HDR
+  // reveal can happen while the camera is already flying instead of after it.
+  const hdrPreloads = new Map();
+  function preloadHdr(index) {
+    const src = hdrSource(index);
+    if (!src || hdrPreloads.has(src)) return;
+    const image = new Image();
+    image.decoding = 'async';
+    const release = function () { hdrPreloads.delete(src); };
+    image.onload = release;
+    image.onerror = release;
+    hdrPreloads.set(src, image);
+    image.src = src;
+  }
+
   function cancelledImageError() {
     return Object.assign(new Error('Scene cancelled'), { name: 'AbortError' });
   }
@@ -938,17 +953,11 @@
       }, { once: true });
       layer.addEventListener('load', function () {
         if (!overlay.isConnected) return;
-        // Let the opening/switch flight settle before revealing the HDR range.
-        (function reveal() {
-          if (!overlay.isConnected) return;
-          if (scene.mode === 'focused') {
-            overlay.classList.add('is-hdr-applied');
-            return;
-          }
-          if (scene.mode === 'opening' || scene.mode === 'switching') {
-            requestAnimationFrame(reveal);
-          }
-        })();
+        // Fade the SDR layer away as soon as the HDR bitmap is ready, so the
+        // reveal runs during the opening/switch flight instead of after it.
+        requestAnimationFrame(function () {
+          if (overlay.isConnected) overlay.classList.add('is-hdr-applied');
+        });
       }, { once: true });
       overlay.appendChild(layer);
       layer.src = hdr;
@@ -1482,6 +1491,7 @@
     const sourceBrick = findBrickByElement(sourceElement);
     if (!sourceBrick) return;
 
+    preloadHdr(itemIndex);
     stopInertia();
     stopWheelInertia();
     closePreparation = null;
@@ -1629,6 +1639,7 @@
 
     const nextOrderPos = wrappedOrderPos(activeOrderPos + steps * rowStride);
     const nextIndex = displayOrder[nextOrderPos];
+    preloadHdr(nextIndex);
     const motionMs = directSwitchDuration(steps);
     const token = sceneStart('switching');
     activeSwitchSteps = steps;
