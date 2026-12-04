@@ -378,6 +378,18 @@ button {
   -webkit-touch-callout: none;
   user-select: none;
 }
+.focus-photo > img:not(.focus-hdr) { z-index: 2; }
+.focus-photo img.focus-hdr {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 1;
+  pointer-events: none;
+}
+.focus-photo.is-hdr-applied > img:not(.focus-hdr) {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
 
 /* ---------- Lightbox controls ---------- */
 .lb-btn {
@@ -562,7 +574,8 @@ button {
   .hint,
   .lb-btn,
   .lb-rating,
-  .lb-info { transition: none; }
+  .lb-info,
+  .focus-photo.is-hdr-applied > img:not(.focus-hdr) { transition: none; }
 }
 
 @media (max-width: 720px) {

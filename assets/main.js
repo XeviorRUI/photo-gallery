@@ -921,22 +921,37 @@
   function upgradeOverlay(overlay, index) {
     const hdr = hdrSource(index);
     if (hdr) {
-      // Preload the HDR AVIF before swapping it into the live overlay. Browsers
-      // without AVIF support fall through to the normal SDR detail path.
-      const probe = new Image();
-      probe.decoding = 'async';
-      probe.onload = function () {
+      if (overlay.hdrFailed) { upgradeOverlaySdr(overlay, index); return; }
+      if (overlay.querySelector('img.focus-hdr')) return;
+      // Put the HDR bitmap underneath the SDR image and fade the SDR layer
+      // away. Keeping the HDR image at full opacity lets Safari render its
+      // extended range for the whole transition instead of only at the end.
+      const layer = document.createElement('img');
+      layer.className = 'focus-hdr';
+      layer.alt = '';
+      layer.draggable = false;
+      layer.decoding = 'async';
+      layer.addEventListener('error', function () {
+        overlay.hdrFailed = true;
+        layer.remove();
+        if (overlay.isConnected) upgradeOverlaySdr(overlay, index);
+      }, { once: true });
+      layer.addEventListener('load', function () {
         if (!overlay.isConnected) return;
-        const image = overlay.querySelector('img');
-        if (!image) return;
-        image.onerror = function () {
-          image.onerror = null;
-          upgradeOverlaySdr(overlay, index);
-        };
-        image.src = hdr;
-      };
-      probe.onerror = function () { upgradeOverlaySdr(overlay, index); };
-      probe.src = hdr;
+        // Let the opening/switch flight settle before revealing the HDR range.
+        (function reveal() {
+          if (!overlay.isConnected) return;
+          if (scene.mode === 'focused') {
+            overlay.classList.add('is-hdr-applied');
+            return;
+          }
+          if (scene.mode === 'opening' || scene.mode === 'switching') {
+            requestAnimationFrame(reveal);
+          }
+        })();
+      }, { once: true });
+      overlay.appendChild(layer);
+      layer.src = hdr;
       return;
     }
     upgradeOverlaySdr(overlay, index);
