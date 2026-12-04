@@ -475,15 +475,23 @@ button {
 .lb-star:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .star-hdr {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: 6px;
+  top: 6px;
   z-index: 0;
-  width: 58px;
-  height: 58px;
-  transform: translate(-50%, -50%);
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.18s ease;
+  -webkit-mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZD0iTTEyIDIuOGwyLjggNS44IDYuNC45LTQuNiA0LjUgMS4xIDYuM0wxMiAxNy40bC01LjcgMyAxLjEtNi4zTDIuOCA5LjVsNi40LS45eiIvPjwvc3ZnPg==");
+  mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZD0iTTEyIDIuOGwyLjggNS44IDYuNC45LTQuNiA0LjUgMS4xIDYuM0wxMiAxNy40bC01LjcgMyAxLjEtNi4zTDIuOCA5LjVsNi40LS45eiIvPjwvc3ZnPg==");
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  mask-mode: alpha;
   -webkit-user-drag: none;
   user-select: none;
 }
@@ -636,9 +644,27 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; }
   .lb-next { right: 0; }
   .lb-close { top: 12px; right: 14px; }
   .lb-star { width: 42px; height: 42px; }
-  .star-hdr { width: 62px; height: 62px; }
   .lb-info { padding: 12px 16px 20px; gap: 8px; }
   .lb-title { font-size: 19px; }
   .hint { display: none; }
 }
+
+/* Touch devices use invisible full-height edge targets even in landscape/tablets. */
+html.touch-ui .lb-nav {
+  top: 0;
+  width: 64px;
+  height: 100%;
+  z-index: 3;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html.touch-ui .lb-nav svg { display: none; }
+html.touch-ui .lb-nav:hover, html.touch-ui .lb-nav:active { background: transparent; transform: none; }
+html.touch-ui .lb-prev { left: 0; }
+html.touch-ui .lb-next { right: 0; }
 .lightbox { touch-action: pan-y pinch-zoom; }

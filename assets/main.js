@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    Photography portfolio interaction logic
    One wall, one camera, temporary floating photographs.
    ============================================================ */
@@ -34,6 +34,10 @@
   // can sit behind Safari's floating toolbar, while the fixed lightbox stays in
   // the visible viewport. Wide screens keep the original fixed-stage design.
   const behindChrome = window.innerWidth <= 720;
+  const touchUi = (navigator.maxTouchPoints || 0) > 0
+    || (window.matchMedia && window.matchMedia('(any-pointer: coarse)').matches)
+    || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  document.documentElement.classList.toggle('touch-ui', touchUi);
   const rawConfig = window.GALLERY_CONFIG || {};
   const siteConfig = {
     title: typeof rawConfig.title === 'string' && rawConfig.title.trim()
