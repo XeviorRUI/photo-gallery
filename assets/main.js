@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    Photography portfolio interaction logic
    One wall, one camera, temporary floating photographs.
    ============================================================ */
@@ -1534,6 +1534,32 @@
     closeCover = null;
   }
 
+  function closeWallImagesReady() {
+    const viewHeight = uiVh || vh;
+    for (const brick of mounted.values()) {
+      const left = brick.x + pan;
+      if (left >= vw || left + brick.w <= 0 || brick.y >= viewHeight || brick.y + brick.h <= 0) continue;
+      const image = brick.img;
+      if (!image || !image.complete || !image.naturalWidth || !image.classList.contains('in')) return false;
+    }
+    return true;
+  }
+
+  // The cover was captured while the photograph was focused. At the end of the
+  // close the live wall may have remounted the decorative row under the cover,
+  // so redraw the last cover frame from that settled wall before revealing it.
+  function refreshCloseCover() {
+    if (!closeCover || !closeCover.canvas) return;
+    const canvas = closeCover.canvas;
+    const ratio = canvas.width / Math.max(1, vw);
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.scale(ratio, ratio);
+    drawWallView(context, vw, closeCover.vh, pan, ratio);
+  }
+
   /* ---------- Open, switch, close ---------- */
   let metaSwapToken = 0;
   let metaSwapTimer = null;
@@ -1912,17 +1938,26 @@
         lightbox.classList.remove('is-active', 'is-ready');
         clearHiddenBricks();
         finishClose();
-        // Keep the cover for a short wall-clock settle window: the live wall is
-        // already identical underneath, so holding it is invisible, while the
-        // compositor gets several frames to commit the 1x raster.
+        // Keep the cover for a short wall-clock settle window. Redraw it from
+        // the settled wall once the decorative row images are ready, then hand
+        // the same pixels over to the live wall.
         setTimeout(function () {
-          requestAnimationFrame(function () {
-            invalidateCloseCover();
-            if (layoutDeferred) {
-              layoutDeferred = false;
-              if (scene.mode === 'wall') layout();
-            }
-          });
+          const started = performance.now();
+          const reveal = function () {
+            refreshCloseCover();
+            requestAnimationFrame(function () {
+              invalidateCloseCover();
+              if (layoutDeferred) {
+                layoutDeferred = false;
+                if (scene.mode === 'wall') layout();
+              }
+            });
+          };
+          const wait = function () {
+            if (closeWallImagesReady() || performance.now() - started > 400) reveal();
+            else requestAnimationFrame(wait);
+          };
+          requestAnimationFrame(wait);
         }, 150);
         resolve();
       });
