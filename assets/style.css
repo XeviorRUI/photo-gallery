@@ -621,11 +621,6 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; }
 }
 
 @media (max-width: 720px) {
-  .focus-backdrop {
-    background: var(--bg) !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-  }
   .topbar { padding: 18px 18px 56px; }
   .site-title { font-size: 19px; }
   .site-sub { font-size: 12px; }
@@ -657,11 +652,6 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; }
 }
 
 /* Touch devices use invisible full-height edge targets even in landscape/tablets. */
-html.touch-ui .focus-backdrop {
-  background: var(--bg) !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
 html.touch-ui .lb-nav {
   top: 0;
   width: 64px;
@@ -681,4 +671,12 @@ html.touch-ui .lb-nav svg { display: none; }
 html.touch-ui .lb-nav:hover, html.touch-ui .lb-nav:active { background: transparent; transform: none; }
 html.touch-ui .lb-prev { left: 0; }
 html.touch-ui .lb-next { right: 0; }
+
+/* The edge targets are longer than the old buttons, but stay centered. */
+@media (max-width: 720px) {
+  .lb-nav { top: 50%; height: 220px; transform: translateY(-50%); }
+  .lb-nav:hover, .lb-nav:active { transform: translateY(-50%); }
+}
+html.touch-ui .lb-nav { top: 50%; height: 220px; transform: translateY(-50%); }
+html.touch-ui .lb-nav:hover, html.touch-ui .lb-nav:active { transform: translateY(-50%); }
 .lightbox { touch-action: pan-y pinch-zoom; }
