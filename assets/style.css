@@ -500,7 +500,7 @@ button {
 html.hdr-display .lb-star.is-on .star-hdr,
 html.hdr-display .lb-star.is-preview .star-hdr { opacity: 1; }
 html.hdr-display .lb-star.is-on svg,
-html.hdr-display .lb-star.is-preview svg { fill: transparent; }
+html.hdr-display .lb-star.is-preview svg { fill: transparent; stroke: transparent; }
 .lb-nav { top: 50%; transform: translateY(-50%); }
 .lb-prev { left: 24px; }
 .lb-next { right: 24px; }

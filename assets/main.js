@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    Photography portfolio interaction logic
    One wall, one camera, temporary floating photographs.
    ============================================================ */
@@ -323,10 +323,10 @@
     return 1;
   }
 
-  function layout() {
+  function layout(preserveCloseCover) {
     if (scene.mode !== 'wall' || !updateViewport()) return;
 
-    invalidateCloseCover();
+    if (!preserveCloseCover) invalidateCloseCover();
     emptyState.hidden = true;
     clearHiddenBricks();
     const anchor = laidOut ? captureAnchor() : savedView.anchor;
@@ -1472,7 +1472,9 @@
   }
 
   function captureCloseCover() {
-    if (scene.mode !== 'focused' || !activePlacement || !vw || !vh) return;
+    // The cover's final raster is not stable in the mobile viewport (the
+    // decorative row sits under the safe area), so keep the live wall there.
+    if (touchUi || scene.mode !== 'focused' || !activePlacement || !vw || !vh) return;
     const viewHeight = uiVh || vh;
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
     const canvas = document.createElement('canvas');
@@ -1942,15 +1944,17 @@
         // the settled wall once the decorative row images are ready, then hand
         // the same pixels over to the live wall.
         setTimeout(function () {
+          // A deferred layout (common when Safari's toolbar changes the
+          // viewport) must happen under the cover, not after it is removed.
+          if (layoutDeferred) {
+            layoutDeferred = false;
+            if (scene.mode === 'wall') layout(closeCoverShown);
+          }
           const started = performance.now();
           const reveal = function () {
             refreshCloseCover();
             requestAnimationFrame(function () {
               invalidateCloseCover();
-              if (layoutDeferred) {
-                layoutDeferred = false;
-                if (scene.mode === 'wall') layout();
-              }
             });
           };
           const wait = function () {
