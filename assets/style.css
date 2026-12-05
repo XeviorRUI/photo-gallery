@@ -36,7 +36,9 @@
   --brand-mask-strong: rgba(7, 9, 8, 0.82);
   --brand-mask-mid: rgba(7, 9, 8, 0.46);
   --brand-mask-soft: rgba(7, 9, 8, 0.16);
-  --brick-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+  --brick-shadow-y: 12px;
+  --brick-shadow-blur: 30px;
+  --brick-shadow-color: rgba(0, 0, 0, 0.22);
   --hint-ink: rgba(245, 242, 233, 0.88);
   --hint-bg: rgba(14, 16, 15, 0.68);
   --soft-surface: rgba(255, 255, 255, 0.08);
@@ -58,7 +60,7 @@
   --brand-mask-strong: rgba(255, 255, 255, 0.92);
   --brand-mask-mid: rgba(255, 255, 255, 0.56);
   --brand-mask-soft: rgba(255, 255, 255, 0.18);
-  --brick-shadow: 0 12px 30px rgba(32, 36, 34, 0.14);
+  --brick-shadow-color: rgba(32, 36, 34, 0.14);
   --hint-ink: rgba(23, 25, 24, 0.86);
   --hint-bg: rgba(255, 255, 255, 0.76);
   --soft-surface: rgba(255, 255, 255, 0.72);
@@ -211,7 +213,7 @@ button {
   border-radius: 0;
   cursor: grab;
   opacity: 1;
-  box-shadow: var(--brick-shadow);
+  box-shadow: 0 var(--brick-shadow-y) var(--brick-shadow-blur) var(--brick-shadow-color);
   transition: filter 0.25s ease;
 }
 .brick.is-focus-source {

@@ -144,7 +144,6 @@
   const requestedSeed = Number(new URLSearchParams(location.search).get('seed'));
   const seed = requestedSeed || savedView.seed || (Math.random() * 4294967296 >>> 0);
   const itemById = new Map(items.map((item, index) => [item.id, index]));
-  const bricks = [];
   const brickByElement = new WeakMap();
   const hiddenBricks = new Set();
   const imageLoader = GalleryImages.create();
@@ -216,6 +215,7 @@
   let coordinationHiddenRevision = 0;
   let coordinationForegroundRevision = 0;
   let coordinationLayoutGeneration = 0;
+  let rangesByCamera = new WeakMap();
 
   applySiteConfig();
 
@@ -277,6 +277,7 @@
 
   function updateViewport() {
     const rect = stage.getBoundingClientRect();
+    if (vw !== rect.width || vh !== rect.height) rangesByCamera = new WeakMap();
     vw = rect.width;
     vh = rect.height;
     uiVh = vh;
@@ -386,8 +387,8 @@
 
     mounted.forEach(recycleBrick);
     mounted.clear();
-    bricks.length = 0;
     geometry = GalleryLayout.create(widths, rowDefinitions, rowH, GAP, PAD_X);
+    rangesByCamera = new WeakMap();
     cycleW = geometry.cycleWidth;
     coordinationLayoutGeneration++;
     // Only the viewport is a paint surface; children retain logical wall coordinates.
@@ -406,8 +407,8 @@
   function captureAnchor() {
     if (!geometry) return null;
     const worldX = vw / 2 - pan;
-    const candidates = geometry.query(worldX - rowH * 10, worldX + rowH * 10)
-      .filter(brick => brick.row === 0);
+    const rowCenter = padTop + rowH / 2;
+    const candidates = geometry.query(worldX - rowH * 10, worldX + rowH * 10, rowCenter, rowCenter);
     const brick = candidates.reduce((best, b) => !best || Math.abs(b.x + b.w / 2 - worldX)
       < Math.abs(best.x + best.w / 2 - worldX) ? b : best, null);
     return brick ? { id: items[displayOrder[brick.orderPos]].id,
@@ -728,12 +729,15 @@
     Object.assign(element.dataset, { i: brick.itemIdx, orderPos: brick.orderPos, row: brick.row, cycle: brick.cycle });
     Object.assign(element.style, { width: brick.w + 'px', height: brick.h + 'px',
       left: brick.x + 'px', top: brick.y + 'px', background: tone(brick.itemIdx) });
-    element.setAttribute('role', 'button');
+    if (!recycled) {
+      element.setAttribute('role', 'button');
+      image.alt = ''; image.draggable = false; image.decoding = 'async';
+      element.appendChild(image);
+    }
     element.setAttribute('aria-label', items[brick.itemIdx].title || 'Untitled');
     element.tabIndex = -1;
     element.setAttribute('aria-hidden', 'true');
-    image.alt = ''; image.draggable = false; image.decoding = 'async';
-    element.appendChild(image); wall.appendChild(element);
+    wall.appendChild(element);
     mounted.set(brick.key, brick); brickByElement.set(element, brick);
     if (!coordinating) coordinationDirty = true;
     const src = wallSourceForItem(items[brick.itemIdx], Math.max(brick.w, brick.h));
@@ -761,35 +765,32 @@
     if (brickPool.length < 32) brickPool.push(brick);
   }
 
-  // Signature of the logical cells visible from one camera. Contiguous
-  // ordinal ranges per row describe the same set that visit() would emit,
-  // without building a key or descriptor for every brick.
+  // Camera poses are immutable. Pinned endpoints share their row ranges
+  // across all frames of a flight; a resize or new layout invalidates them.
   function collectVisibleRanges(camera) {
-    if (!geometry) return '';
+    const cached = rangesByCamera.get(camera);
+    if (cached) return cached;
     const scale = Math.max(0.01, camera.scale);
     const margin = vw * PREFETCH / scale;
     const left = -camera.tx / scale - margin;
     const right = (vw - camera.tx) / scale + margin;
     const top = -camera.ty / scale - rowH;
     const bottom = (vh - camera.ty) / scale + rowH;
-    let row = null, first = 0, last = 0, text = '';
-    geometry.visit(left, right, top, bottom, function (rowId, ordinal) {
-      if (rowId !== row) {
-        if (row !== null) text += row + ':' + first + '-' + last + ',';
-        row = rowId;
-        first = ordinal;
-      }
-      last = ordinal;
+    const ranges = { rows: [], signature: '' };
+    geometry.visitRanges(left, right, top, bottom, function (row, first, last) {
+      ranges.rows.push({ row, first, last });
+      ranges.signature += row + ':' + first + '-' + last + ',';
     });
-    return row === null ? text : text + row + ':' + first + '-' + last;
+    rangesByCamera.set(camera, ranges);
+    return ranges;
   }
 
-  function coordinationBaseKey(cameras) {
+  function coordinationBaseKey(ranges) {
     const parts = [coordinationLayoutGeneration, coordinationHiddenRevision,
       coordinationForegroundRevision, Math.round(vw) + 'x' + Math.round(vh),
       keyboardIndex, activeIndex,
       activePlacement ? activePlacement.brick.key : ''];
-    cameras.forEach(camera => parts.push(collectVisibleRanges(camera)));
+    ranges.forEach(range => parts.push(range.signature));
     const focused = brickByElement.get(document.activeElement);
     parts.push(focused ? focused.key : '');
     const returning = brickByElement.get(returnFocus);
@@ -801,14 +802,14 @@
 
   function updateSemanticSelection() {
     semantic.clear();
-    bricks.forEach(brick => {
+    mounted.forEach(brick => {
       if (brick.decorative) return;
       const previous = semantic.get(brick.itemIdx);
       if (!previous || Math.abs(brick.x + pan + brick.w / 2 - vw / 2)
         < Math.abs(previous.x + pan + previous.w / 2 - vw / 2)) semantic.set(brick.itemIdx, brick);
     });
     const keyboardBrick = semantic.get(keyboardIndex) || semantic.values().next().value;
-    bricks.forEach(brick => {
+    mounted.forEach(brick => {
       const hidden = semantic.get(brick.itemIdx) !== brick;
       if (hidden !== brick.el.hasAttribute('aria-hidden')) {
         if (hidden) brick.el.setAttribute('aria-hidden', 'true');
@@ -821,7 +822,8 @@
 
   function ensureVisibleForCameras(cameras) {
     if (!geometry || !cameras.length) return;
-    const base = coordinationBaseKey(cameras);
+    const ranges = cameras.map(collectVisibleRanges);
+    const base = coordinationBaseKey(ranges);
     if (!coordinationDirty && base === coordinationBase) {
       if (pan === coordinationPan) return;
       // Only the pan moved inside the same set of cells: refresh which copy is
@@ -836,15 +838,14 @@
     coordinating = true;
     try {
       wanted.clear();
-      cameras.forEach(camera => {
-        const scale = Math.max(0.01, camera.scale);
-        const margin = vw * PREFETCH / scale;
-        geometry.visit(-camera.tx / scale - margin, (vw - camera.tx) / scale + margin,
-          -camera.ty / scale - rowH, (vh - camera.ty) / scale + rowH, (row, ordinal) => {
+      for (const range of ranges) {
+        for (const { row, first, last } of range.rows) {
+          for (let ordinal = first; ordinal <= last; ordinal++) {
             const key = row + ':' + ordinal;
             if (!wanted.has(key)) wanted.set(key, mounted.get(key) || geometry.at(row, ordinal));
-          });
-      });
+          }
+        }
+      }
       hiddenBricks.forEach(brick => wanted.set(brick.key, brick));
       if (activePlacement) wanted.set(activePlacement.brick.key, activePlacement.brick);
       if (interaction && interaction.brick) {
@@ -859,8 +860,6 @@
         if (!wanted.has(key)) { recycleBrick(brick); mounted.delete(key); }
       });
       wanted.forEach(mountBrick);
-      bricks.length = 0;
-      mounted.forEach(brick => bricks.push(brick));
       updateSemanticSelection();
       pruneImages();
     } finally {
@@ -869,6 +868,9 @@
   }
 
   function pruneImages() {
+    // Computing the active detail size reads the caption's layout. Ready
+    // images are evicted by the LRU, so an idle loader needs no keep list.
+    if (!imageLoader.hasPending()) return;
     keepSources.clear();
     mounted.forEach(brick => keepSources.add(brick.src));
     foregroundSources.forEach((count, src) => keepSources.add(src));
@@ -1016,23 +1018,37 @@
 
   function upgradeOverlaySdr(overlay, index) {
     const src = detailSource(index);
-    loadDetailImage(src, scene.signal).then(function (detail) {
-      if (!overlay.isConnected) { URL.revokeObjectURL(detail.url); return; }
+    const signal = scene.signal;
+    const previous = overlay.sdrRequest;
+    if (previous && previous.src === src && (previous.applied || previous.signal === signal)) return;
+    // Resizing often selects the same variant. Share its pending decode and
+    // let only the most recently selected variant replace the preview.
+    const request = { src, signal, applied: false };
+    overlay.sdrRequest = request;
+    const current = () => overlay.isConnected && overlay.sdrRequest === request;
+    loadDetailImage(src, signal).then(function (detail) {
+      if (!current()) { URL.revokeObjectURL(detail.url); return; }
       releaseOverlayDetail(overlay);
       overlay.detailUrl = detail.url;
       const image = overlay.querySelector('img');
       if (image) image.src = detail.url;
+      request.applied = true;
     }).catch(function (error) {
-      if (error && error.name === 'AbortError') return;
+      if (!current()) return;
+      if (error && error.name === 'AbortError') { overlay.sdrRequest = null; return; }
       // file:// pages and servers that refuse the fetch keep working through
       // the loader; that path holds a decoded image, but only as a fallback.
-      preloadPhoto(index, 0, scene.signal).then(function (image) {
-        if (!overlay.isConnected) return;
+      loadForeground(src, signal).then(function (image) {
+        if (!current()) return;
+        releaseOverlayDetail(overlay);
         const target = overlay.querySelector('img');
         if (target) target.src = image.currentSrc || image.src;
+        request.applied = true;
       }).catch(function (fallback) {
+        if (!current()) return;
+        overlay.sdrRequest = null;
         if (fallback && fallback.name === 'AbortError') return;
-        if (overlay.isConnected) $('#lbStatus').textContent = 'Full resolution unavailable; showing preview.';
+        $('#lbStatus').textContent = 'Full resolution unavailable; showing preview.';
       });
     });
   }
@@ -1405,7 +1421,7 @@
   let closeCoverTimer = 0;
   let closeCoverShown = false;
 
-  function drawWallView(context, width, height, viewPan) {
+  function drawWallView(context, width, height, viewPan, ratio) {
     const styles = getComputedStyle(document.documentElement);
     const background = styles.getPropertyValue('--bg').trim() || '#0e100f';
     const accents = [
@@ -1425,11 +1441,23 @@
       context.fillStyle = gradient;
       context.fillRect(0, 0, width, height);
     });
+    // Canvas shadow distances are in bitmap pixels, independent of scale().
+    const shadowY = parseFloat(styles.getPropertyValue('--brick-shadow-y'));
+    const shadowBlur = parseFloat(styles.getPropertyValue('--brick-shadow-blur'));
+    const shadowColor = styles.getPropertyValue('--brick-shadow-color').trim();
+    const reach = shadowBlur * 2 + Math.abs(shadowY);
     mounted.forEach(function (brick) {
       const x = brick.x + viewPan;
-      if (x >= width || x + brick.w <= 0 || brick.y >= height || brick.y + brick.h <= 0) return;
+      // A tile just outside the capture can still cast a shadow into a gutter.
+      if (x >= width + reach || x + brick.w <= -reach
+        || brick.y >= height + reach || brick.y + brick.h <= -reach) return;
+      context.save();
+      context.shadowColor = shadowColor;
+      context.shadowOffsetY = shadowY * ratio;
+      context.shadowBlur = shadowBlur * ratio;
       context.fillStyle = tone(brick.itemIdx);
       context.fillRect(x, brick.y, brick.w, brick.h);
+      context.restore();
       const image = brick.img;
       if (!image || !image.complete || !image.naturalWidth || !image.classList.contains('in')) return;
       const naturalWidth = image.naturalWidth;
@@ -1456,7 +1484,7 @@
     // The close animation settles on the wall view centred on the photograph's
     // home anchor, not on the pan that was current before the camera flew in.
     const camera = wallCameraForPlacement(activePlacement);
-    drawWallView(context, vw, viewHeight, camera.tx);
+    drawWallView(context, vw, viewHeight, camera.tx, ratio);
     closeCover = { canvas: canvas, vw: vw, vh: viewHeight, pan: camera.tx };
   }
 
@@ -1791,8 +1819,8 @@
   async function performClosePhoto() {
     if (scene.mode === 'wall' || scene.mode === 'closing') return;
     const interrupted = scene.mode !== 'focused';
-    const displayedCamera = currentCamera();
-    const displayedRect = activeOverlay ? activeOverlay.getBoundingClientRect() : null;
+    const displayedCamera = interrupted ? currentCamera() : null;
+    const displayedRect = interrupted && activeOverlay ? activeOverlay.getBoundingClientRect() : null;
     const token = sceneStart('closing');
     clearNavigationInput();
     cancelAnimations([...scene.animations]);
@@ -2352,7 +2380,7 @@
       keyboardIndex = next.itemIdx;
       setPan(vw / 2 - next.x - next.w / 2);
       ensureVisibleForCameras([normalCamera()]);
-      const target = bricks.find(b => b.itemIdx === keyboardIndex && b.el.getAttribute('aria-hidden') !== 'true');
+      const target = semantic.get(keyboardIndex);
       if (target) target.el.focus({ preventScroll: true });
     }
   });

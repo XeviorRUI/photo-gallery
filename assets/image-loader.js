@@ -7,23 +7,31 @@
     staleGrace = 500, clock = () => (typeof performance === 'undefined' ? Date.now() : performance.now()) } = {}) {
     const jobs = new Map();
     const backgroundLimit = Math.max(1, concurrency - foregroundSlots);
-    let running = 0, serial = 0, paused = false, cancelledCount = 0;
-    function trim() {
-      let ready = [...jobs.values()].filter(j => j.image);
-      let pixels = ready.reduce((sum, j) => sum + j.pixels, 0);
-      ready.sort((a, b) => a.used - b.used);
-      while (ready.length && (ready.length > maxEntries || pixels > maxPixels)) {
-        const job = ready.shift();
-        jobs.delete(job.src);
-        pixels -= job.pixels;
-      }
+    const queues = new Map(); // FIFO within each numeric priority.
+    const ready = new Set(); // Oldest decoded image first.
+    let running = 0, pixels = 0, paused = false, cancelledCount = 0;
+    function enqueue(job) {
+      if (!queues.has(job.priority)) queues.set(job.priority, new Set());
+      queues.get(job.priority).add(job);
+    }
+    function dequeue(job) {
+      const queue = queues.get(job.priority);
+      queue.delete(job);
+      if (!queue.size) queues.delete(job.priority);
+    }
+    function evict(job) {
+      ready.delete(job);
+      jobs.delete(job.src);
+      pixels -= job.pixels;
     }
     function pump() {
-      const queued = [...jobs.values()].filter(j => j.state === 'queued' && (!(paused || hidden()) || j.priority <= 0));
-      queued.sort((a, b) => a.priority - b.priority || a.used - b.used);
-      while (running < concurrency && queued.length) {
-        if (queued[0].priority > 0 && running >= backgroundLimit) break;
-        start(queued.shift());
+      while (running < concurrency && queues.size) {
+        let priority = Infinity;
+        for (const level of queues.keys()) priority = Math.min(priority, level);
+        if (priority > 0 && (running >= backgroundLimit || paused || hidden())) return;
+        const job = queues.get(priority).values().next().value;
+        dequeue(job);
+        start(job);
       }
     }
     function start(job) {
@@ -41,16 +49,21 @@
         clearTimeout(timer);
         image.onload = image.onerror = null;
         job.request = null;
+        job.cancel = null;
         running--;
         if (error) {
           if (jobs.get(job.src) === job) jobs.delete(job.src);
           image.removeAttribute('src');
           job.reject(error);
         } else {
-          job.state = 'ready'; job.image = image;
+          job.state = 'ready';
           job.pixels = image.naturalWidth * image.naturalHeight;
-          job.used = ++serial;
-          job.resolve(image); trim();
+          ready.add(job);
+          pixels += job.pixels;
+          job.resolve(image);
+          while (ready.size && (ready.size > maxEntries || pixels > maxPixels)) {
+            evict(ready.values().next().value);
+          }
         }
         pump();
       };
@@ -67,14 +80,16 @@
       if (!src) return Promise.reject(new Error('Missing image URL'));
       const existing = jobs.get(src);
       if (existing) {
-        existing.used = ++serial;
+        if (existing.state === 'queued') dequeue(existing);
         existing.priority = Math.min(existing.priority, priority);
+        if (existing.state === 'queued') enqueue(existing);
+        if (existing.state === 'ready') { ready.delete(existing); ready.add(existing); }
         if (existing.request && priority <= 0) existing.request.fetchPriority = 'high';
         pump(); return existing.promise;
       }
-      const job = { src, priority, state: 'queued', used: ++serial };
+      const job = { src, priority, state: 'queued' };
       job.promise = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; });
-      jobs.set(src, job); pump();
+      jobs.set(src, job); enqueue(job); pump();
       return job.promise;
     }
     function prune(keep) {
@@ -82,6 +97,7 @@
       for (const [src, job] of jobs) {
         if (keep.has(src)) { job.staleAt = 0; continue; }
         if (job.state === 'queued') {
+          dequeue(job);
           jobs.delete(src); job.reject(cancelled()); continue;
         }
         if (job.state !== 'loading') continue;
@@ -99,23 +115,30 @@
         job.cancel();
         return true;
       }
-      if (job.state === 'queued') job.reject(cancelled());
-      jobs.delete(src);
+      if (job.state === 'ready') evict(job);
+      else {
+        dequeue(job);
+        job.reject(cancelled());
+        jobs.delete(src);
+      }
       job.state = 'released';
       return true;
     }
     function dispose() {
+      queues.clear();
       for (const job of jobs.values()) {
         if (job.state === 'queued') job.reject(new Error('Loader disposed'));
         job.state = 'disposed';
       }
       for (const job of jobs.values()) if (job.cancel) job.cancel();
       jobs.clear();
+      ready.clear(); pixels = 0;
     }
-    return { load, prune, release, pause: () => { paused = true; }, resume: () => { paused = false; pump(); }, dispose,
+    return { load, prune, release, hasPending: () => running > 0 || queues.size > 0,
+      pause: () => { paused = true; }, resume: () => { paused = false; pump(); }, dispose,
       stats: () => ({ entries: jobs.size, running, cancelled: cancelledCount,
-        queued: [...jobs.values()].filter(j => j.state === 'queued').length,
-        pixels: [...jobs.values()].reduce((sum, j) => sum + (j.pixels || 0), 0) }) };
+        queued: jobs.size - running - ready.size,
+        pixels }) };
   }
   const orderedVariants = new WeakMap();
   function source(item, side, detail) {

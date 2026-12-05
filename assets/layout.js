@@ -60,11 +60,16 @@
     }
     // Visit logical positions without allocating a descriptor for every frame.
     function visit(left, right, top, bottom, callback) {
+      visitRanges(left, right, top, bottom, (row, first, last) => {
+        for (let ordinal = first; ordinal <= last; ordinal++) callback(row, ordinal);
+      });
+    }
+    function visitRanges(left, right, top, bottom, callback) {
       if (!count || !cycleWidth) return;
       for (const row of definitions.values()) {
         if (row.y + height < top || row.y > bottom) continue;
         const base = padding + row.phaseX;
-        let cycle = Math.floor((left - base) / cycleWidth);
+        const cycle = Math.floor((left - base) / cycleWidth);
         const local = left - base - cycle * cycleWidth;
         let low = 0, high = count;
         while (low < high) {
@@ -75,15 +80,18 @@
         let position = Math.min(low, count - 1);
         let ordinal = cycle * count + position;
         let x = base + cycle * cycleWidth + row.prefix[position];
+        let first = ordinal;
         while (x <= right) {
           const width = widths[row.order[position]];
-          if (x + width >= left) callback(row.row, ordinal);
+          if (x + width < left) first = ordinal + 1;
           x += width + gap;
-          ordinal++; position = mod(position + 1, count);
+          ordinal++;
+          if (++position === count) position = 0;
         }
+        if (first < ordinal) callback(row.row, first, ordinal - 1);
       }
     }
-    return { at, copy, query, visit, cycleWidth, count, maxPhase };
+    return { at, copy, query, visit, visitRanges, cycleWidth, count, maxPhase };
   }
   const api = { create, mod, gcd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
