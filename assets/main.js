@@ -153,7 +153,11 @@
   const foregroundSources = new Map(), warmSources = new Set();
   const swipe = GallerySwipe.create();
   let swipeBackdrop = false, navigationDirection = 1;
-  const scene = GalleryScene.create(mode => { stage.dataset.mode = mode; });
+  let detailNavFrame = 0;
+  const scene = GalleryScene.create(mode => {
+    stage.dataset.mode = mode;
+    if (mode !== 'wall' && mode !== 'closing') scheduleDetailNavSync();
+  });
   let geometry = null;
   let cameraFlight = null;
   let cameraFrame = null;
@@ -402,6 +406,19 @@
     laidOut = true;
     applyPan();
     ensureVisibleForCameras([normalCamera()]);
+    updateTopbarFade();
+  }
+
+  function updateTopbarFade() {
+    if (!geometry) return;
+    const fadeBottom = Math.max(0, Math.round(padTop - GAP));
+    document.documentElement.style.setProperty('--topbar-fade', fadeBottom + 'px');
+    const brand = $('.brand');
+    if (brand) {
+      const rect = brand.getBoundingClientRect();
+      const cut = Math.max(0, Math.round(rect.bottom + 54 - fadeBottom));
+      brand.style.setProperty('--brand-mask-cut', cut + 'px');
+    }
   }
 
   function captureAnchor() {
@@ -1268,6 +1285,32 @@
     overlay.style.width = rect.width + 'px';
     overlay.style.height = rect.height + 'px';
     overlay.style.transform = 'translate3d(' + rect.left + 'px,' + rect.top + 'px,0)';
+  }
+
+  function syncDetailNavZones() {
+    if (!activeOverlay || !activeOverlay.isConnected || lightbox.hidden) return;
+    if (vw > 720 && !touchUi) return;
+    if (scene.mode !== 'opening' && scene.mode !== 'switching' && scene.mode !== 'focused') return;
+    const rect = activeOverlay.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const overhang = 12;
+    const top = Math.max(0, Math.round(rect.top - overhang));
+    const bottom = Math.min(uiVh || vh, Math.round(rect.bottom + overhang));
+    if (bottom - top < 40) return;
+    lightbox.style.setProperty('--detail-nav-top', top + 'px');
+    lightbox.style.setProperty('--detail-nav-height', (bottom - top) + 'px');
+  }
+
+  function scheduleDetailNavSync() {
+    if (detailNavFrame) cancelAnimationFrame(detailNavFrame);
+    const tick = function () {
+      detailNavFrame = 0;
+      syncDetailNavZones();
+      if (scene.mode === 'opening' || scene.mode === 'switching') {
+        detailNavFrame = requestAnimationFrame(tick);
+      }
+    };
+    detailNavFrame = requestAnimationFrame(tick);
   }
 
   function setOverlayDepth(overlay, depth) {
@@ -2446,6 +2489,7 @@
       anchorLightboxInfo(activeOverlayRect);
       setWallState(activeCamera);
       setOverlayRect(activeOverlay, activeOverlayRect);
+      scheduleDetailNavSync();
       ensureVisibleForCameras([activeCamera]);
       layoutDeferred = true;
       closePreparation = null;
@@ -2469,6 +2513,7 @@
       anchorLightboxInfo(activeOverlayRect);
         setWallState(activeCamera);
         if (activeOverlay) setOverlayRect(activeOverlay, activeOverlayRect);
+        scheduleDetailNavSync();
         ensureVisibleForCameras([activeCamera]);
         closePreparation = null;
         if (activeOverlay) upgradeOverlay(activeOverlay, activeIndex);

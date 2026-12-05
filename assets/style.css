@@ -99,7 +99,7 @@ button {
   inset: 0 0 auto 0;
   z-index: 30;
   padding: 26px 32px 82px;
-  background: linear-gradient(to bottom, var(--topbar-from), transparent);
+  background: linear-gradient(to bottom, var(--topbar-from) 0%, transparent var(--topbar-fade, 82px));
   pointer-events: none;
 }
 .topbar-inner {
@@ -124,6 +124,8 @@ button {
     transparent 92%
   );
   filter: blur(14px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--brand-mask-cut, 0px)), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--brand-mask-cut, 0px)), transparent 100%);
   pointer-events: none;
 }
 .site-title {
@@ -144,8 +146,7 @@ button {
   letter-spacing: 0.04em;
 }
 .meta {
-  padding: 5px 0 0 18px;
-  border-left: 1px solid var(--line);
+  padding: 5px 0 0 0;
   font-size: 14px;
   color: var(--muted);
   white-space: nowrap;
@@ -626,7 +627,7 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; stroke: transparen
   .topbar { padding: 18px 18px 56px; }
   .site-title { font-size: 19px; }
   .site-sub { font-size: 12px; }
-  .meta { padding-left: 12px; font-size: 12px; }
+  .meta { padding-left: 0; font-size: 12px; }
   .lb-nav {
     top: 0;
     width: 64px;
@@ -674,11 +675,19 @@ html.touch-ui .lb-nav:hover, html.touch-ui .lb-nav:active { background: transpar
 html.touch-ui .lb-prev { left: 0; }
 html.touch-ui .lb-next { right: 0; }
 
-/* The edge targets are longer than the old buttons, but stay centered. */
+/* The edge targets track the settled photograph's top and bottom. */
 @media (max-width: 720px) {
-  .lb-nav { top: 50%; height: 220px; transform: translateY(-50%); }
-  .lb-nav:hover, .lb-nav:active { transform: translateY(-50%); }
+  .lb-nav {
+    top: var(--detail-nav-top, calc(50% - 110px));
+    height: var(--detail-nav-height, 220px);
+    transform: none;
+  }
+  .lb-nav:hover, .lb-nav:active { transform: none; }
 }
-html.touch-ui .lb-nav { top: 50%; height: 220px; transform: translateY(-50%); }
-html.touch-ui .lb-nav:hover, html.touch-ui .lb-nav:active { transform: translateY(-50%); }
+html.touch-ui .lb-nav {
+  top: var(--detail-nav-top, calc(50% - 110px));
+  height: var(--detail-nav-height, 220px);
+  transform: none;
+}
+html.touch-ui .lb-nav:hover, html.touch-ui .lb-nav:active { transform: none; }
 .lightbox { touch-action: pan-y pinch-zoom; }
