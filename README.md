@@ -3,8 +3,10 @@
 A dependency-free photography portfolio built with HTML, CSS, and native JavaScript. The wall fills the viewport, extends horizontally, and supports drag browsing, lazy loading, and a lightbox with camera metadata.
 
 ## Screenshots
-
+examples using my own photos:
+Photos wall
 ![照片墙](docs/screenshots/gallery.png)
+Details page
 ![照片详情](docs/screenshots/detail.png)
 
 ## Project structure
