@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    Photography portfolio interaction logic
    One wall, one camera, temporary floating photographs.
    ============================================================ */
@@ -934,12 +934,28 @@
   // Start the HDR fetch as soon as a photograph is chosen, so the SDR→HDR
   // reveal can happen while the camera is already flying instead of after it.
   const hdrPreloads = new Map();
+  function clearHdrPreload(src, image) {
+    hdrPreloads.delete(src);
+    if (!image) return;
+    image.onload = image.onerror = null;
+    image.removeAttribute('src');
+  }
+  function clearHdrPreloads() {
+    for (const [src, image] of hdrPreloads) clearHdrPreload(src, image);
+    hdrPreloads.clear();
+  }
   function preloadHdr(index) {
     const src = hdrSource(index);
     if (!src || hdrPreloads.has(src)) return;
+    // Keep only the most recent pending preloads: rapid navigation must not
+    // leave a queue of full-resolution HDR decodes behind.
+    while (hdrPreloads.size >= 2) {
+      const [oldSrc, oldImage] = hdrPreloads.entries().next().value;
+      clearHdrPreload(oldSrc, oldImage);
+    }
     const image = new Image();
     image.decoding = 'async';
-    const release = function () { hdrPreloads.delete(src); };
+    const release = function () { clearHdrPreload(src, image); };
     image.onload = release;
     image.onerror = release;
     hdrPreloads.set(src, image);
@@ -1010,6 +1026,7 @@
       layer.decoding = 'async';
       layer.addEventListener('error', function () {
         overlay.hdrFailed = true;
+        layer.removeAttribute('src');
         layer.remove();
         if (overlay.isConnected && !overlay.classList.contains('is-hdr-closing')) {
           upgradeOverlaySdr(overlay, index);
@@ -1045,10 +1062,11 @@
     const current = () => overlay.isConnected && overlay.sdrRequest === request;
     loadDetailImage(src, signal).then(function (detail) {
       if (!current()) { URL.revokeObjectURL(detail.url); return; }
-      releaseOverlayDetail(overlay);
+      const previousUrl = overlay.detailUrl;
       overlay.detailUrl = detail.url;
       const image = overlay.querySelector('img');
       if (image) image.src = detail.url;
+      retireObjectUrl(previousUrl, image);
       request.applied = true;
     }).catch(function (error) {
       if (!current()) return;
@@ -1057,9 +1075,11 @@
       // the loader; that path holds a decoded image, but only as a fallback.
       loadForeground(src, signal).then(function (image) {
         if (!current()) return;
-        releaseOverlayDetail(overlay);
+        const previousUrl = overlay.detailUrl;
+        overlay.detailUrl = null;
         const target = overlay.querySelector('img');
         if (target) target.src = image.currentSrc || image.src;
+        retireObjectUrl(previousUrl, target);
         request.applied = true;
       }).catch(function (fallback) {
         if (!current()) return;
@@ -1083,8 +1103,30 @@
       const image = new Image();
       image.decoding = 'async';
       return new Promise(function (resolve, reject) {
-        image.onload = function () { resolve({ image: image, url: url }); };
+        let settled = false;
+        const cleanup = function () {
+          image.onload = image.onerror = null;
+          if (signal) signal.removeEventListener('abort', onAbort);
+        };
+        const onAbort = function () {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          URL.revokeObjectURL(url);
+          reject(cancelledImageError());
+        };
+        if (signal && signal.aborted) { onAbort(); return; }
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        image.onload = function () {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve({ image: image, url: url });
+        };
         image.onerror = function () {
+          if (settled) return;
+          settled = true;
+          cleanup();
           URL.revokeObjectURL(url);
           reject(new Error('Image decode failed'));
         };
@@ -1099,8 +1141,21 @@
     overlay.detailUrl = null;
   }
 
+  function retireObjectUrl(url, image) {
+    if (!url) return;
+    const revoke = function () { URL.revokeObjectURL(url); };
+    if (image && image.decode) image.decode().then(revoke, revoke);
+    else requestAnimationFrame(revoke);
+  }
+
   function disposeOverlay(overlay) {
     if (!overlay) return;
+    // Detach the decoded surfaces before dropping the nodes; Safari otherwise
+    // keeps full-resolution HDR/detail tiles alive after long sessions.
+    overlay.querySelectorAll('img').forEach(function (image) {
+      image.removeAttribute('src');
+      image.removeAttribute('srcset');
+    });
     releaseOverlayDetail(overlay);
     overlay.remove();
   }
@@ -1576,6 +1631,10 @@
 
   function invalidateCloseCover() {
     hideCloseCover();
+    if (closeCover && closeCover.canvas) {
+      closeCover.canvas.width = 0;
+      closeCover.canvas.height = 0;
+    }
     closeCover = null;
   }
 
@@ -2012,7 +2071,7 @@
   }
 
   function finishClose() {
-    swipe.reset(); warmSources.clear();
+    swipe.reset(); warmSources.clear(); clearHdrPreloads();
     activeIndex = -1; activeOrderPos = -1;
     activePlacement = null; activeCamera = null; activeOverlay = null; activeOverlayRect = null;
     closePreparation = null;
@@ -2537,11 +2596,14 @@
   setTimeout(function () { hint.classList.add('gone'); }, 7000);
   fitBehindChrome();
   layout();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(updateTopbarFade, function () {});
+  }
   stage.dataset.mode = scene.mode;
   if (location.hash) openFromURL();
-  window.addEventListener('pagehide', () => { rememberView(); stopInertia(); stopWheelInertia(); });
+  window.addEventListener('pagehide', () => { rememberView(); stopInertia(); stopWheelInertia(); clearHdrPreloads(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { rememberView(); stopInertia(); stopWheelInertia(); swipe.reset(); imageLoader.pause(); }
+    if (document.hidden) { rememberView(); stopInertia(); stopWheelInertia(); swipe.reset(); imageLoader.pause(); clearHdrPreloads(); }
     else { imageLoader.resume(); if (scene.mode === 'wall') ensureVisibleForCameras([normalCamera()]); }
   });
 })();
