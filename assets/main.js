@@ -65,6 +65,7 @@
   const $ = (selector, root) => (root || document).querySelector(selector);
 
   const stage = $('#stage');
+  const topbar = $('#topbar');
   if (behindChrome) stage.classList.add('behind-chrome');
   const wall = $('#wall');
   const emptyState = $('#emptyState');
@@ -183,6 +184,7 @@
   let cycleW = 0;
   let pan = 0;
   let laidOut = false;
+  let lcpPromoted = false;
   let relayoutQueued = false;
   let layoutDeferred = false;
   let visibilityCheckId = null;
@@ -408,6 +410,21 @@
     applyPan();
     ensureVisibleForCameras([normalCamera()]);
     updateTopbarFade();
+    promoteLcpCandidate();
+  }
+
+  function promoteLcpCandidate() {
+    if (lcpPromoted || !mounted.size) return;
+    lcpPromoted = true;
+    const viewHeight = uiVh || vh;
+    let best = null, bestArea = 0;
+    mounted.forEach(function (brick) {
+      const left = brick.x + pan;
+      const area = Math.max(0, Math.min(left + brick.w, vw) - Math.max(left, 0))
+        * Math.max(0, Math.min(brick.y + brick.h, viewHeight) - Math.max(brick.y, 0));
+      if (area > bestArea) { bestArea = area; best = brick; }
+    });
+    if (best && best.src) imageLoader.load(best.src, 0).catch(function () {});
   }
 
   function updateTopbarFade() {
@@ -1683,6 +1700,11 @@
     }, 200);
   }
 
+  function setPageInert(value) {
+    stage.inert = value;
+    if (topbar) topbar.inert = value;
+  }
+
   async function openPhoto(itemIndex, sourceElement) {
     if (scene.mode !== 'wall' || itemIndex < 0 || itemIndex >= items.length) return;
     const sourceBrick = findBrickByElement(sourceElement);
@@ -1702,7 +1724,7 @@
     lightbox.setAttribute('aria-busy', 'true');
     lightbox.hidden = false;
     lightbox.classList.add('is-active');
-    stage.inert = true;
+    setPageInert(true);
     $('#lbClose').focus({ preventScroll: true });
 
     let loadedImage;
@@ -1737,7 +1759,7 @@
     updateLightboxMeta(items[itemIndex]);
     ensureVisibleForCameras([sourceCamera, targetCamera]);
     lightbox.hidden = false;
-    stage.inert = true;
+    setPageInert(true);
     $('#lbClose').focus({ preventScroll: true });
     lightbox.classList.add('is-active');
     lightbox.classList.remove('is-ready');
@@ -2063,7 +2085,7 @@
     clearNavigationInput();
     lightbox.hidden = true; lightbox.classList.remove('is-active', 'is-ready');
     lightbox.removeAttribute('aria-busy');
-    stage.inert = false;
+    setPageInert(false);
     scene.set('wall'); stage.dataset.mode = scene.mode;
     setBackdrop(false); applyPan();
     if (layoutDeferred) {
