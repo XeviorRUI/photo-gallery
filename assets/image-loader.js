@@ -141,16 +141,30 @@
         pixels }) };
   }
   const orderedVariants = new WeakMap();
-  function source(item, side, detail) {
+  let avifSupport;
+  function supportsAvif() {
+    if (!avifSupport) {
+      avifSupport = new Promise(function (resolve) {
+        if (typeof document === 'undefined') { resolve(false); return; }
+        const probe = document.createElement('img');
+        probe.onload = function () { resolve(true); };
+        probe.onerror = function () { resolve(false); };
+        probe.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUEAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIAAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBIAAAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAKG1kYXQSAAoHOAAGkBDQaTITE8JjJoDDDD8AgACQSFELK2qtGA==';
+      });
+    }
+    return avifSupport;
+  }
+  function source(item, side, detail, avif) {
     const variants = detail ? item.details : item.thumbnails;
     if (Array.isArray(variants) && variants.length) {
       let sorted = orderedVariants.get(variants);
       if (!sorted) { sorted = variants.slice().sort((a, b) => a.side - b.side); orderedVariants.set(variants, sorted); }
-      return (sorted.find(v => v.side >= side) || sorted[sorted.length - 1]).file;
+      const variant = sorted.find(v => v.side >= side) || sorted[sorted.length - 1];
+      return (avif && variant.avif) || variant.file;
     }
     return detail ? item.file : (item.thumb || item.file);
   }
-  const api = { create, source };
+  const api = { create, source, supportsAvif };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GalleryImages = api;
 })(typeof window === 'undefined' ? globalThis : window);

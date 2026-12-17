@@ -134,7 +134,10 @@
   document.documentElement.classList.toggle('hdr-display', hdrDisplayActive());
 
   const bundledData = (typeof window.GALLERY_DATA !== 'undefined' && window.GALLERY_DATA) || null;
-  const data = await GalleryCatalog.load(rawConfig.gallerySource || null, bundledData);
+  const [data, avifSupported] = await Promise.all([
+    GalleryCatalog.load(rawConfig.gallerySource || null, bundledData),
+    GalleryImages.supportsAvif(),
+  ]);
   const allItems = GalleryCatalog.normalize(data);
   const collection = new URLSearchParams(location.search).get('collection');
   const items = collection ? allItems.filter(item => item.category === collection
@@ -750,7 +753,7 @@
 
   /* ---------- Image loading ---------- */
   function wallSourceForItem(item, size) {
-    return GalleryImages.source(item, (size || rowH * itemAspect(item)) * (window.devicePixelRatio || 1), false);
+    return GalleryImages.source(item, (size || rowH * itemAspect(item)) * (window.devicePixelRatio || 1), false, avifSupported);
   }
 
   function mountBrick(spec) {
@@ -938,10 +941,10 @@
     const metrics = focusMetrics();
     const aspect = itemAspect(items[index]);
     const height = Math.min(metrics.maxHeight, metrics.maxWidth / aspect);
-    return GalleryImages.source(items[index], Math.max(height, height * aspect) * (window.devicePixelRatio || 1), true);
+    return GalleryImages.source(items[index], Math.max(height, height * aspect) * (window.devicePixelRatio || 1), true, avifSupported);
   }
 
-  // Detail view only: the wall keeps the SDR JPEG, and the focused overlay
+  // Detail view only: the wall keeps an SDR image, and the focused overlay
   // upgrades to the AVIF with an HDR gain map when the build produced one.
   function hdrSource(index) {
     const item = items[index];
