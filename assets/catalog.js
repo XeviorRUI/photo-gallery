@@ -26,7 +26,32 @@
   }
   function read(storage, key) { try { return JSON.parse(storage.getItem(key)); } catch (_) { return null; } }
   function write(storage, key, value) { try { storage.setItem(key, JSON.stringify(value)); } catch (_) {} }
-  const api = { normalize, shuffledIndices, read, write };
+  async function load(source, fallback) {
+    if (!source) return fallback;
+    // shortcut: loads the whole catalogue at once; add pagination when external catalogues outgrow memory.
+    try {
+      let data;
+      if (typeof source === 'string') {
+        const response = await fetch(source, { headers: { Accept: 'application/json' } });
+        if (!response.ok) throw new Error('Gallery source HTTP ' + response.status);
+        data = await response.json();
+      } else if (typeof source === 'function') {
+        data = await source();
+      } else if (typeof source.load === 'function') {
+        data = await source.load();
+      } else {
+        data = source;
+      }
+      return data;
+    } catch (error) {
+      if (fallback) {
+        console.warn('Gallery source failed; using bundled data.', error);
+        return fallback;
+      }
+      throw error;
+    }
+  }
+  const api = { normalize, shuffledIndices, read, write, load };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GalleryCatalog = api;
 })(typeof window === 'undefined' ? globalThis : window);

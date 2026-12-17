@@ -11,6 +11,10 @@ window.GALLERY_CONFIG = {
   showShare: false,
   showCollections: false,
   order: 'shuffle', /* 'curated' uses catalog.json order values */
+
+  /* Optional runtime gallery source: URL string, function, or { load() }.
+     Leave null to use the generated gallery.js. */
+  gallerySource: null,
 };
 
 document.documentElement.dataset.theme =

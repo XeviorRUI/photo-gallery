@@ -2,7 +2,7 @@
    Photography portfolio interaction logic
    One wall, one camera, temporary floating photographs.
    ============================================================ */
-(function () {
+(async function () {
   'use strict';
 
   const GAP = 12;
@@ -132,7 +132,8 @@
   }
   document.documentElement.classList.toggle('hdr-display', hdrDisplayActive());
 
-  const data = (typeof window.GALLERY_DATA !== 'undefined' && window.GALLERY_DATA) || null;
+  const bundledData = (typeof window.GALLERY_DATA !== 'undefined' && window.GALLERY_DATA) || null;
+  const data = await GalleryCatalog.load(rawConfig.gallerySource || null, bundledData);
   const allItems = GalleryCatalog.normalize(data);
   const collection = new URLSearchParams(location.search).get('collection');
   const items = collection ? allItems.filter(item => item.category === collection
@@ -150,7 +151,7 @@
   let mounted = new Map();
   const brickPool = [];
   const wanted = new Map(), semantic = new Map(), keepSources = new Set();
-  const foregroundSources = new Map(), warmSources = new Set();
+  const foregroundSources = new Map();
   const swipe = GallerySwipe.create();
   let swipeBackdrop = false, navigationDirection = 1;
   let detailNavFrame = 0;
@@ -891,7 +892,6 @@
     keepSources.clear();
     mounted.forEach(brick => keepSources.add(brick.src));
     foregroundSources.forEach((count, src) => keepSources.add(src));
-    warmSources.forEach(src => keepSources.add(src));
     if (activeIndex >= 0) keepSources.add(detailSource(activeIndex));
     imageLoader.prune(keepSources);
   }
@@ -989,11 +989,6 @@
     });
   }
 
-  function preloadPhoto(index, priority = 0, signal) {
-    const src = detailSource(index);
-    return priority === 0 ? loadForeground(src, signal) : imageLoader.load(src, priority);
-  }
-
   function sceneStart(mode) { swipe.reset(); return scene.begin(mode); }
 
   function previewPhoto(index, sourceBrick) {
@@ -1005,7 +1000,7 @@
       loadForeground(wallSourceForItem(items[index]), signal)
         .catch(error => {
           if (signal.aborted || error.name === 'AbortError') throw error;
-          return preloadPhoto(index, 0, signal);
+          return loadForeground(detailSource(index), signal);
         }).then(resolve, reject)
         .finally(() => signal.removeEventListener('abort', abort));
     });
@@ -1060,12 +1055,12 @@
     const request = { src, signal, applied: false };
     overlay.sdrRequest = request;
     const current = () => overlay.isConnected && overlay.sdrRequest === request;
-    loadDetailImage(src, signal).then(function (detail) {
-      if (!current()) { URL.revokeObjectURL(detail.url); return; }
+    loadDetailImage(src, signal).then(function (url) {
+      if (!current()) { URL.revokeObjectURL(url); return; }
       const previousUrl = overlay.detailUrl;
-      overlay.detailUrl = detail.url;
+      overlay.detailUrl = url;
       const image = overlay.querySelector('img');
-      if (image) image.src = detail.url;
+      if (image) image.src = url;
       retireObjectUrl(previousUrl, image);
       request.applied = true;
     }).catch(function (error) {
@@ -1121,7 +1116,7 @@
           if (settled) return;
           settled = true;
           cleanup();
-          resolve({ image: image, url: url });
+          resolve(url);
         };
         image.onerror = function () {
           if (settled) return;
@@ -1252,10 +1247,6 @@
 
   function findBrickCopy(row, orderPos, cycle) {
     return mountBrick(geometry.copy(row, orderPos, cycle));
-  }
-
-  function adjacentPlacement(placement, direction) {
-    return placementAfterSteps(placement, direction);
   }
 
   function rebaseActiveToMiddleCycle() {
@@ -1774,7 +1765,7 @@
     lightbox.classList.add('is-ready');
     scene.set('focused');
     scheduleCloseCoverCapture(token);
-    warmPendingNavigation();
+    pruneImages();
     stage.dataset.mode = scene.mode;
     syncPhotoURL(itemIndex);
     primeCloseView();
@@ -1808,14 +1799,6 @@
       SWITCH_MOTION_MS + Math.log2(distance) * 120);
   }
 
-  function warmPendingNavigation() {
-    // Detail images are transient blobs now (fetched when an overlay needs
-    // one), so warming them through the image loader would decode another
-    // full-size texture and keep it in the loader cache for no benefit.
-    warmSources.clear();
-    pruneImages();
-  }
-
   function flushNavigationInput() {
     navigationBurstTimer = null;
     if (scene.mode !== 'focused' || !pendingNavigationSteps) return;
@@ -1834,7 +1817,7 @@
     if (scene.mode !== 'focused' && scene.mode !== 'switching') return;
     pendingNavigationSteps += direction;
     navigationDirection = direction;
-    warmPendingNavigation();
+    pruneImages();
     if (scene.mode === 'focused') scheduleNavigationFlight();
   }
 
@@ -1932,7 +1915,7 @@
     activeSwitchSteps = 0;
     scene.set('focused');
     scheduleCloseCoverCapture(token);
-    warmPendingNavigation();
+    pruneImages();
     stage.dataset.mode = scene.mode;
     syncPhotoURL(nextIndex);
     if (!pendingNavigationSteps) primeCloseView();
@@ -2071,7 +2054,7 @@
   }
 
   function finishClose() {
-    swipe.reset(); warmSources.clear(); clearHdrPreloads();
+    swipe.reset(); clearHdrPreloads();
     activeIndex = -1; activeOrderPos = -1;
     activePlacement = null; activeCamera = null; activeOverlay = null; activeOverlayRect = null;
     closePreparation = null;
