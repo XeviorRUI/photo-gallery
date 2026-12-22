@@ -94,6 +94,8 @@
   const lbHdr = $('#lbHdr');
   const lbChips = $('#lbChips');
   const lbInfo = $('#lbInfo');
+  const lbDescription = $('#lbDescription');
+  const lbPermalink = $('#lbPermalink');
   const lbRating = $('#lbRating');
   const lbRatingStars = lbRating ? Array.from(lbRating.querySelectorAll('.lb-star')) : [];
   const ratings = new Map();
@@ -1246,6 +1248,10 @@
       : Math.max(0, Math.round(rect.top + rect.height + 12)) + 'px';
     if (lbRating) {
       const compact = vw <= 720;
+      if (viewerOpen) {
+        lbRating.style.top = (compact ? 50 : 58) + 'px';
+        return;
+      }
       const topbarBottom = (compact ? 12 : 22) + 44;
       const photoTop = Math.max(topbarBottom + 8, rect.top);
       const center = Math.max(topbarBottom + 20, Math.min(photoTop - 20, (topbarBottom + photoTop) / 2));
@@ -1373,6 +1379,46 @@
     if (activeOverlay) activeOverlay.setAttribute('aria-label', 'Open full-screen image viewer');
   }
 
+  function viewerMetadataElements() {
+    return [lbTitle, lbCat, lbHdr, lbPermalink, lbDescription, lbChips, lbRating].filter(Boolean);
+  }
+
+  function captureViewerMetadata() {
+    return viewerMetadataElements().map(function (element) {
+      const rect = element.getBoundingClientRect();
+      return {
+        element: element,
+        rect: rect,
+        opacity: parseFloat(getComputedStyle(element).opacity) || 0,
+      };
+    }).filter(function (entry) {
+      return !entry.element.hidden && (entry.rect.width > 0 || entry.rect.height > 0);
+    });
+  }
+
+  function animateViewerMetadata(oldMetadata) {
+    const animations = [];
+    const elements = [];
+    oldMetadata.forEach(function (entry) {
+      const element = entry.element;
+      if (!element.isConnected || element.hidden) return;
+      const rect = element.getBoundingClientRect();
+      if (rect.width <= 0 && rect.height <= 0) return;
+      const dx = entry.rect.left - rect.left;
+      const dy = entry.rect.top - rect.top;
+      const opacity = entry.opacity;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(opacity - 1) < 0.01) return;
+      element.style.translate = dx + 'px ' + dy + 'px';
+      element.style.opacity = String(opacity);
+      elements.push(element);
+      animations.push(element.animate([
+        { translate: dx + 'px ' + dy + 'px', opacity: opacity },
+        { translate: '0px 0px', opacity: 1 },
+      ], animationOptions(VIEWER_MOTION_MS)));
+    });
+    return { animations: animations, elements: elements };
+  }
+
   function settleViewerTransition(transition) {
     if (!transition || viewerTransition !== transition) return;
     viewerTransition = null;
@@ -1388,6 +1434,13 @@
       }
       viewerBackdrop.style.opacity = '0';
     }
+    if (transition.metadataElements) {
+      transition.metadataElements.forEach(function (element) {
+        element.style.translate = '';
+        element.style.opacity = '';
+      });
+      lbInfo.style.overflow = '';
+    }
     transition.animations.forEach(function (animation) {
       try { animation.cancel(); } catch (_) {}
     });
@@ -1398,7 +1451,7 @@
     if (viewerTransition) settleViewerTransition(viewerTransition);
   }
 
-  function startViewerTransition(open, fromRect, toRect) {
+  function startViewerTransition(open, fromRect, toRect, oldMetadata) {
     if (!activeOverlay || !fromRect || !toRect) return;
     finishViewerTransition();
     const fromOpacity = parseFloat(getComputedStyle(viewerBackdrop).opacity) || 0;
@@ -1415,11 +1468,17 @@
       return;
     }
     const animations = animateOverlay(activeOverlay, fromRect, toRect, 'float', 'float', VIEWER_MOTION_MS);
+    const metadataMotion = oldMetadata ? animateViewerMetadata(oldMetadata) : null;
+    if (metadataMotion && metadataMotion.animations.length) {
+      lbInfo.style.overflow = 'visible';
+      animations.push(...metadataMotion.animations);
+    }
     animations.push(viewerBackdrop.animate(
       [{ opacity: fromOpacity }, { opacity: toOpacity }],
       animationOptions(VIEWER_MOTION_MS)
     ));
-    const transition = { open: open, animations: animations, toRect: toRect };
+    const transition = { open: open, animations: animations, toRect: toRect,
+      metadataElements: metadataMotion ? metadataMotion.elements : null };
     viewerTransition = transition;
     Promise.all(animations.map(function (animation) {
       return animation.finished.catch(function () {});
@@ -1434,6 +1493,7 @@
     cancelPhotoLongPress();
     clearViewerTapTimer();
     const fromRect = activeOverlay.getBoundingClientRect();
+    const oldMetadata = captureViewerMetadata();
     viewerOpen = true;
     viewerZoom = 1;
     viewerPanX = 0;
@@ -1452,7 +1512,7 @@
       : null;
     if (document.activeElement !== activeOverlay) activeOverlay.focus({ preventScroll: true });
     $('#lbStatus').textContent = 'Full-screen image viewer. Click the image again to exit; double click to zoom.';
-    startViewerTransition(true, fromRect, viewerFit);
+    startViewerTransition(true, fromRect, viewerFit, oldMetadata);
   }
 
   function exitViewer() {
@@ -1460,6 +1520,7 @@
     finishViewerTransition();
     clearViewerTapTimer();
     const fromRect = activeOverlay ? activeOverlay.getBoundingClientRect() : activeOverlayRect;
+    const oldMetadata = captureViewerMetadata();
     const rect = activePlacement && activeCamera
       ? floatingRect(activePlacement, activeCamera)
       : activeOverlayRect;
@@ -1471,7 +1532,7 @@
     }
     scheduleDetailNavSync();
     $('#lbStatus').textContent = 'Photograph details.';
-    startViewerTransition(false, fromRect, rect);
+    startViewerTransition(false, fromRect, rect, oldMetadata);
   }
 
   function handleViewerTap(clientX, clientY) {
