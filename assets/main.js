@@ -214,7 +214,7 @@
   const VIEWER_MAX_ZOOM = 5;
   const VIEWER_TAP_DELAY = 320;
   const VIEWER_SWITCH_MS = 280;
-  const VIEWER_MOTION_MS = 300;
+  const VIEWER_MOTION_MS = 520;
   let viewerOpen = false;
   let viewerZoom = 1;
   let viewerPanX = 0;
@@ -1291,16 +1291,26 @@
   function applyViewerTransform(overlay) {
     if (!overlay || !viewerFit) return;
     overlay.style.transform = 'translate3d(' + (viewerFit.left + viewerPanX) + 'px,'
-      + (viewerFit.top + viewerPanY) + 'px,0) scale(' + viewerZoom + ')';
+      + (viewerFit.top + viewerPanY) + 'px,0)';
+  }
+
+  function applyViewerOverlay(overlay) {
+    if (!overlay || !viewerFit) return;
+    // Resize the image instead of scaling it through the compositor. A
+    // fractional transform scale can expose raster tile seams on the photo.
+    overlay.style.width = (viewerFit.width * viewerZoom) + 'px';
+    overlay.style.height = (viewerFit.height * viewerZoom) + 'px';
+    overlay.dataset.viewerZoom = String(viewerZoom);
+    applyViewerTransform(overlay);
   }
 
   function zoomViewerAt(clientX, clientY, nextZoom) {
     if (!viewerOpen || !viewerFit || !activeOverlay) return;
-    if (viewerTransition) finishViewerTransition();
+    if (viewerTransition) return;
     const zoom = Math.max(1, Math.min(VIEWER_MAX_ZOOM, nextZoom));
     if (Math.abs(zoom - viewerZoom) < 0.0001) {
       clampViewerPan();
-      applyViewerTransform(activeOverlay);
+      applyViewerOverlay(activeOverlay);
       updateViewerZoomClass();
       return;
     }
@@ -1310,7 +1320,7 @@
     viewerPanX = clientX - viewerFit.left - pointX * zoom;
     viewerPanY = clientY - viewerFit.top - pointY * zoom;
     clampViewerPan();
-    applyViewerTransform(activeOverlay);
+    applyViewerOverlay(activeOverlay);
     updateViewerZoomClass();
   }
 
@@ -1319,7 +1329,7 @@
       viewerZoom = 1;
       viewerPanX = 0;
       viewerPanY = 0;
-      applyViewerTransform(activeOverlay);
+      applyViewerOverlay(activeOverlay);
       updateViewerZoomClass();
       $('#lbStatus').textContent = 'Fit to screen.';
       return;
@@ -1368,8 +1378,7 @@
     viewerTransition = null;
     if (transition.open) {
       if (activeOverlay && transition.toRect) {
-        setOverlayRect(activeOverlay, transition.toRect);
-        applyViewerTransform(activeOverlay);
+        applyViewerOverlay(activeOverlay);
       }
       viewerBackdrop.style.opacity = '1';
     } else {
@@ -1396,8 +1405,7 @@
     const toOpacity = open ? 1 : 0;
     if (reducedMotion) {
       if (open) {
-        setOverlayRect(activeOverlay, toRect);
-        applyViewerTransform(activeOverlay);
+        applyViewerOverlay(activeOverlay);
       } else {
         setOverlayRect(activeOverlay, toRect);
         setOverlayDepth(activeOverlay, 'float');
@@ -1421,9 +1429,8 @@
   }
 
   function enterViewer(clientX, clientY) {
-    if (viewerOpen || scene.mode !== 'focused' || !activeOverlay || activeIndex < 0) return;
-    finishViewerTransition();
-    if (viewerOpen) return;
+    if (viewerOpen || viewerTransition || scene.mode !== 'focused'
+      || !activeOverlay || activeIndex < 0) return;
     cancelPhotoLongPress();
     clearViewerTapTimer();
     const fromRect = activeOverlay.getBoundingClientRect();
@@ -1434,6 +1441,7 @@
     viewerFit = viewerFitRect();
     lightbox.classList.add('is-viewer');
     lightbox.classList.remove('is-viewer-zoomed');
+    activeOverlay.dataset.viewerZoom = '1';
     activeOverlay.setAttribute('aria-label', 'Exit full-screen image viewer');
     activeOverlayRect = viewerFit;
     setOverlayDepth(activeOverlay, 'float');
@@ -1467,7 +1475,7 @@
   }
 
   function handleViewerTap(clientX, clientY) {
-    if (!viewerOpen) return;
+    if (!viewerOpen || viewerTransition) return;
     const now = performance.now();
     if (viewerLastTap && now - viewerLastTap.time <= VIEWER_TAP_DELAY
       && Math.hypot(clientX - viewerLastTap.x, clientY - viewerLastTap.y) <= 24) {
@@ -2108,6 +2116,7 @@
 
   function requestNavigation(direction) {
     if (items.length < 2 || (direction !== -1 && direction !== 1)) return;
+    if (viewerOpen && viewerZoom > 1.0001) return;
     if (scene.mode !== 'focused' && scene.mode !== 'switching') return;
     pendingNavigationSteps += direction;
     navigationDirection = direction;
@@ -2290,8 +2299,7 @@
     lightbox.classList.remove('is-viewer-zoomed');
     activeSwitchSteps = 0;
     setWallState(nextCamera);
-    setOverlayRect(incomingOverlay, nextFit);
-    applyViewerTransform(incomingOverlay);
+    applyViewerOverlay(incomingOverlay);
     anchorLightboxInfo(nextFit);
     cancelAnimations(animations);
     rebaseActiveToMiddleCycle();
@@ -2800,7 +2808,7 @@
   }
 
   function viewerPointerDown(event) {
-    if (!viewerOpen || scene.mode !== 'focused') return;
+    if (!viewerOpen || viewerTransition || scene.mode !== 'focused') return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     clearViewerTapTimer();
     if (viewerControlTarget(event.target)) {
@@ -2868,7 +2876,7 @@
       viewerPanX = midX - viewerFit.left - viewerPinch.u * viewerZoom;
       viewerPanY = midY - viewerFit.top - viewerPinch.v * viewerZoom;
       clampViewerPan();
-      applyViewerTransform(activeOverlay);
+      applyViewerOverlay(activeOverlay);
       return;
     }
     if (!entry.moved || viewerZoom <= 1.01) return;
@@ -3066,7 +3074,7 @@
         const centerY = (uiVh || vh) / 2;
         if (event.key === '0') {
           viewerZoom = 1; viewerPanX = 0; viewerPanY = 0;
-          applyViewerTransform(activeOverlay);
+          applyViewerOverlay(activeOverlay);
           updateViewerZoomClass();
           $('#lbStatus').textContent = 'Fit to screen.';
         } else if (event.key === '+' || event.key === '=') {
@@ -3117,9 +3125,8 @@
     viewerFit = viewerFitRect();
     activeOverlayRect = viewerFit;
     if (activeOverlay) {
-      setOverlayRect(activeOverlay, viewerFit);
       clampViewerPan();
-      applyViewerTransform(activeOverlay);
+      applyViewerOverlay(activeOverlay);
       upgradeOverlay(activeOverlay, activeIndex);
     }
     anchorLightboxInfo(viewerFit);

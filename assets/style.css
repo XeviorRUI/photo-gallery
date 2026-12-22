@@ -386,12 +386,24 @@ button {
   color: var(--ink);
 }
 .lightbox.is-viewer .focus-photo { touch-action: none; }
+.lightbox.is-viewer .lb-title,
+.lightbox.is-viewer #lbCat,
+.lightbox.is-viewer #lbHdr,
 .lightbox.is-viewer .lb-chips,
 .lightbox.is-viewer .lb-rating {
   transition: opacity 0.2s ease, visibility 0s linear 0s;
 }
+.lightbox.is-viewer.is-viewer-zoomed .lb-title,
+.lightbox.is-viewer.is-viewer-zoomed #lbCat,
+.lightbox.is-viewer.is-viewer-zoomed #lbHdr,
 .lightbox.is-viewer.is-viewer-zoomed .lb-chips,
 .lightbox.is-viewer.is-viewer-zoomed .lb-rating {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
+.lightbox.is-viewer.is-viewer-zoomed .lb-nav {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
