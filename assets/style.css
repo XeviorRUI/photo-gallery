@@ -361,6 +361,29 @@ button {
   -webkit-user-select: none;
   user-select: none;
 }
+.focus-photo:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* Full-screen image viewer: the photograph fits the viewport while the
+   existing detail chrome stays available above a black stage. */
+.lightbox.is-viewer {
+  --ink: #f5f2e9;
+  --muted: rgba(245, 242, 233, 0.62);
+  --line: rgba(245, 242, 233, 0.18);
+  --soft-surface: rgba(255, 255, 255, 0.08);
+  --soft-surface-hover: rgba(255, 255, 255, 0.18);
+  --chip-bg: rgba(245, 242, 233, 0.09);
+  --chip-ink: rgba(255, 255, 255, 0.85);
+  --info-gradient: linear-gradient(to top, rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0) 70%);
+  background: #000;
+  color: var(--ink);
+}
+.lightbox.is-viewer .focus-photo { touch-action: none; }
+.lightbox.is-viewer .lb-info {
+  top: auto !important;
+  bottom: 0;
+  background: var(--info-gradient);
+  pointer-events: auto;
+}
 .focus-photo.incoming { z-index: 3; }
 .focus-photo.outgoing { z-index: 2; }
 .focus-shadow {
@@ -477,6 +500,7 @@ button {
 .lb-star.is-on svg,
 .lb-star.is-preview svg { fill: var(--rating); stroke: var(--rating); }
 .lb-star:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.lb-btn:focus-visible, .permalink:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .star-hdr {
   position: absolute;
   left: 6px;

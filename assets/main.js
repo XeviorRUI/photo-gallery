@@ -208,6 +208,22 @@
   let activeCamera = null;
   let activeOverlay = null;
   let activeOverlayRect = null;
+  const VIEWER_MAX_ZOOM = 5;
+  const VIEWER_TAP_DELAY = 320;
+  const VIEWER_SWITCH_MS = 280;
+  let viewerOpen = false;
+  let viewerZoom = 1;
+  let viewerPanX = 0;
+  let viewerPanY = 0;
+  let viewerFit = null;
+  let viewerPointers = new Map();
+  let viewerPinch = null;
+  let viewerTapTimer = 0;
+  let viewerLastTap = null;
+  let viewerBackground = null;
+  let detailPointer = null;
+  let swipePhoto = false;
+  let photoLongPress = null;
   let homeAnchorRatio = 0.5;
   let activeSwitchSteps = 0;
   let pendingNavigationSteps = 0;
@@ -660,6 +676,18 @@
   }
 
   function beginLightboxWheelNavigation(event) {
+    if (viewerOpen) {
+      const info = event.target.closest && event.target.closest('#lbInfo');
+      if (info || event.ctrlKey) return;
+      const delta = wheelDeltaInPixels(event);
+      if (!delta) return;
+      if (event.cancelable) event.preventDefault();
+      clearViewerTapTimer();
+      viewerLastTap = null;
+      zoomViewerAt(event.clientX, event.clientY,
+        viewerZoom * Math.exp(-delta * 0.0016));
+      return;
+    }
     const info = event.target.closest && event.target.closest('#lbInfo');
     if (info && info.scrollHeight > info.clientHeight) return;
     if ((scene.mode !== 'focused' && scene.mode !== 'switching') || event.ctrlKey) return;
@@ -1208,7 +1236,9 @@
   // let its content sit in the vertical centre of that space.
   function anchorLightboxInfo(rect) {
     if (!lbInfo || !rect) return;
-    lbInfo.style.top = Math.max(0, Math.round(rect.top + rect.height + 12)) + 'px';
+    lbInfo.style.top = viewerOpen
+      ? 'auto'
+      : Math.max(0, Math.round(rect.top + rect.height + 12)) + 'px';
     if (lbRating) {
       const compact = vw <= 720;
       const topbarBottom = (compact ? 12 : 22) + 44;
@@ -1216,6 +1246,167 @@
       const center = Math.max(topbarBottom + 20, Math.min(photoTop - 20, (topbarBottom + photoTop) / 2));
       lbRating.style.top = Math.round(center) + 'px';
     }
+  }
+
+  function viewerFitRectFor(index) {
+    const aspect = Math.max(0.0001, itemAspect(items[index]));
+    const width = vw || window.innerWidth;
+    const height = uiVh || vh || window.innerHeight;
+    let fitWidth = width;
+    let fitHeight = width / aspect;
+    if (fitHeight > height) {
+      fitHeight = height;
+      fitWidth = height * aspect;
+    }
+    return {
+      left: (width - fitWidth) / 2,
+      top: (height - fitHeight) / 2,
+      width: fitWidth,
+      height: fitHeight,
+    };
+  }
+
+  function viewerFitRect() {
+    return viewerFitRectFor(activeIndex);
+  }
+
+  function clampViewerAxis(offset, fitSize, scale, viewport, origin) {
+    const scaled = fitSize * scale;
+    if (scaled <= viewport) return (viewport - scaled) / 2 - origin;
+    const min = viewport - scaled - origin;
+    return Math.max(min, Math.min(-origin, offset));
+  }
+
+  function clampViewerPan() {
+    if (!viewerFit) return;
+    viewerPanX = clampViewerAxis(viewerPanX, viewerFit.width, viewerZoom, vw, viewerFit.left);
+    viewerPanY = clampViewerAxis(viewerPanY, viewerFit.height, viewerZoom, uiVh || vh, viewerFit.top);
+  }
+
+  function applyViewerTransform(overlay) {
+    if (!overlay || !viewerFit) return;
+    overlay.style.transform = 'translate3d(' + (viewerFit.left + viewerPanX) + 'px,'
+      + (viewerFit.top + viewerPanY) + 'px,0) scale(' + viewerZoom + ')';
+  }
+
+  function zoomViewerAt(clientX, clientY, nextZoom) {
+    if (!viewerOpen || !viewerFit || !activeOverlay) return;
+    const zoom = Math.max(1, Math.min(VIEWER_MAX_ZOOM, nextZoom));
+    if (Math.abs(zoom - viewerZoom) < 0.0001) {
+      clampViewerPan();
+      applyViewerTransform(activeOverlay);
+      return;
+    }
+    const pointX = (clientX - viewerFit.left - viewerPanX) / viewerZoom;
+    const pointY = (clientY - viewerFit.top - viewerPanY) / viewerZoom;
+    viewerZoom = zoom;
+    viewerPanX = clientX - viewerFit.left - pointX * zoom;
+    viewerPanY = clientY - viewerFit.top - pointY * zoom;
+    clampViewerPan();
+    applyViewerTransform(activeOverlay);
+  }
+
+  function toggleViewerZoomAt(clientX, clientY) {
+    if (viewerZoom > 1.01) {
+      viewerZoom = 1;
+      viewerPanX = 0;
+      viewerPanY = 0;
+      applyViewerTransform(activeOverlay);
+      $('#lbStatus').textContent = 'Fit to screen.';
+      return;
+    }
+    zoomViewerAt(clientX, clientY, Math.min(VIEWER_MAX_ZOOM, 2));
+    $('#lbStatus').textContent = 'Zoom ' + Math.round(viewerZoom * 100) + ' percent.';
+  }
+
+  function clearViewerTapTimer() {
+    if (!viewerTapTimer) return;
+    clearTimeout(viewerTapTimer);
+    viewerTapTimer = 0;
+  }
+
+  function clearViewerState() {
+    clearViewerTapTimer();
+    viewerOpen = false;
+    viewerZoom = 1;
+    viewerPanX = 0;
+    viewerPanY = 0;
+    viewerFit = null;
+    viewerPointers.clear();
+    viewerPinch = null;
+    viewerBackground = null;
+    viewerLastTap = null;
+    detailPointer = null;
+    swipePhoto = false;
+    cancelPhotoLongPress();
+    lightbox.classList.remove('is-viewer');
+    if (activeOverlay) activeOverlay.setAttribute('aria-label', 'Open full-screen image viewer');
+  }
+
+  function enterViewer(clientX, clientY) {
+    if (viewerOpen || scene.mode !== 'focused' || !activeOverlay || activeIndex < 0) return;
+    cancelPhotoLongPress();
+    clearViewerTapTimer();
+    viewerOpen = true;
+    viewerZoom = 1;
+    viewerPanX = 0;
+    viewerPanY = 0;
+    viewerFit = viewerFitRect();
+    lightbox.classList.add('is-viewer');
+    activeOverlay.setAttribute('aria-label', 'Exit full-screen image viewer');
+    focusBackdrop.style.backgroundColor = '#000';
+    focusBackdrop.style.backdropFilter = 'none';
+    focusBackdrop.style.webkitBackdropFilter = 'none';
+    focusBackdrop.style.opacity = '1';
+    activeOverlayRect = viewerFit;
+    setOverlayRect(activeOverlay, viewerFit);
+    applyViewerTransform(activeOverlay);
+    setOverlayDepth(activeOverlay, 'float');
+    anchorLightboxInfo(viewerFit);
+    scheduleDetailNavSync();
+    viewerLastTap = Number.isFinite(clientX) && Number.isFinite(clientY)
+      ? { time: performance.now(), x: clientX, y: clientY }
+      : null;
+    if (document.activeElement !== activeOverlay) activeOverlay.focus({ preventScroll: true });
+    $('#lbStatus').textContent = 'Full-screen image viewer. Click the image again to exit; double click to zoom.';
+  }
+
+  function exitViewer() {
+    if (!viewerOpen) return;
+    clearViewerTapTimer();
+    const rect = activePlacement && activeCamera
+      ? floatingRect(activePlacement, activeCamera)
+      : activeOverlayRect;
+    clearViewerState();
+    setBackdrop(true);
+    if (rect) {
+      activeOverlayRect = rect;
+      if (activeOverlay) {
+        setOverlayRect(activeOverlay, rect);
+        setOverlayDepth(activeOverlay, 'float');
+      }
+      anchorLightboxInfo(rect);
+    }
+    scheduleDetailNavSync();
+    $('#lbStatus').textContent = 'Photograph details.';
+  }
+
+  function handleViewerTap(clientX, clientY) {
+    if (!viewerOpen) return;
+    const now = performance.now();
+    if (viewerLastTap && now - viewerLastTap.time <= VIEWER_TAP_DELAY
+      && Math.hypot(clientX - viewerLastTap.x, clientY - viewerLastTap.y) <= 24) {
+      viewerLastTap = null;
+      clearViewerTapTimer();
+      toggleViewerZoomAt(clientX, clientY);
+      return;
+    }
+    viewerLastTap = { time: now, x: clientX, y: clientY };
+    clearViewerTapTimer();
+    viewerTapTimer = setTimeout(function () {
+      viewerTapTimer = 0;
+      if (viewerOpen && scene.mode === 'focused') exitViewer();
+    }, VIEWER_TAP_DELAY);
   }
 
   function cameraForPlacement(placement) {    const metrics = focusMetrics();
@@ -1471,6 +1662,9 @@
     const overlay = document.createElement('div');
     overlay.className = 'focus-photo';
     overlay.dataset.i = String(itemIndex);
+    overlay.tabIndex = 0;
+    overlay.setAttribute('role', 'button');
+    overlay.setAttribute('aria-label', 'Open full-screen image viewer');
     const shadow = document.createElement('span');
     shadow.className = 'focus-shadow';
     shadow.style.boxShadow = SHADOW_FLOAT;
@@ -1848,6 +2042,7 @@
 
   async function navigate(steps) {
     if (scene.mode !== 'focused' || items.length < 2 || !steps) return;
+    if (viewerOpen) return navigateViewer(steps);
     const nextPlacement = placementAfterSteps(activePlacement, steps);
     if (!nextPlacement) return;
 
@@ -1874,6 +2069,7 @@
     const previousPlacement = activePlacement;
     const previousCamera = activeCamera;
     const previousOverlay = activeOverlay;
+    const previousHadFocus = previousOverlay.contains(document.activeElement);
     const previousFloatRect = activeOverlayRect;
     const nextCamera = cameraForPlacement(nextPlacement);
     // Keep both wall views warm across a switch. They are off-screen behind the
@@ -1892,6 +2088,7 @@
     incomingOverlay.style.opacity = '0';
     incomingOverlay.classList.add('incoming');
     previousOverlay.classList.add('outgoing');
+    previousOverlay.tabIndex = -1;
     setOverlayDepth(incomingOverlay, 'background');
     showBrick(previousPlacement.brick);
 
@@ -1944,6 +2141,90 @@
     stage.dataset.mode = scene.mode;
     syncPhotoURL(nextIndex);
     if (!pendingNavigationSteps) primeCloseView();
+    if (previousHadFocus) incomingOverlay.focus({ preventScroll: true });
+    flushNavigationInput();
+  }
+
+  async function navigateViewer(steps) {
+    if (scene.mode !== 'focused' || items.length < 2 || !steps || !viewerOpen) return;
+    const nextPlacement = placementAfterSteps(activePlacement, steps);
+    if (!nextPlacement) return;
+    const nextOrderPos = wrappedOrderPos(activeOrderPos + steps * rowStride);
+    const nextIndex = displayOrder[nextOrderPos];
+    preloadHdr(nextIndex);
+    clearViewerTapTimer();
+    viewerLastTap = null;
+    viewerPinch = null;
+    viewerPointers.clear();
+    viewerBackground = null;
+    const token = sceneStart('switching');
+    activeSwitchSteps = steps;
+
+    let loadedImage;
+    try {
+      loadedImage = await previewPhoto(nextIndex, nextPlacement.brick);
+    } catch (_) {
+      if (token === scene.token) {
+        activeSwitchSteps = 0;
+        scene.set('focused');
+        flushNavigationInput();
+      }
+      return;
+    }
+    if (token !== scene.token || scene.mode !== 'switching') return;
+
+    const previousPlacement = activePlacement;
+    const previousOverlay = activeOverlay;
+    const nextCamera = cameraForPlacement(nextPlacement);
+    const nextFit = viewerFitRectFor(nextIndex);
+    const previousHadFocus = previousOverlay.contains(document.activeElement);
+    beginMetaSwap(items[nextIndex], nextFit);
+    const incomingOverlay = createOverlay(nextIndex, loadedImage, nextFit);
+    incomingOverlay.style.opacity = '0';
+    incomingOverlay.classList.add('incoming');
+    incomingOverlay.setAttribute('aria-label', 'Exit full-screen image viewer');
+    previousOverlay.classList.add('outgoing');
+    previousOverlay.tabIndex = -1;
+    setOverlayDepth(incomingOverlay, 'float');
+    showBrick(previousPlacement.brick);
+
+    const animations = [
+      previousOverlay.animate([{ opacity: 1 }, { opacity: 0 }], animationOptions(VIEWER_SWITCH_MS)),
+      incomingOverlay.animate([{ opacity: 0 }, { opacity: 1 }], animationOptions(VIEWER_SWITCH_MS)),
+    ];
+    await playTogether(animations);
+    if (token !== scene.token) return;
+
+    incomingOverlay.style.opacity = '1';
+    previousOverlay.style.opacity = '0';
+    incomingOverlay.classList.remove('incoming');
+    hideBrick(nextPlacement.brick);
+    disposeOverlay(previousOverlay);
+    activeIndex = nextIndex;
+    activeOrderPos = nextOrderPos;
+    activePlacement = nextPlacement;
+    activeCamera = nextCamera;
+    activeOverlay = incomingOverlay;
+    activeOverlayRect = nextFit;
+    viewerFit = nextFit;
+    viewerZoom = 1;
+    viewerPanX = 0;
+    viewerPanY = 0;
+    activeSwitchSteps = 0;
+    setWallState(nextCamera);
+    setOverlayRect(incomingOverlay, nextFit);
+    applyViewerTransform(incomingOverlay);
+    anchorLightboxInfo(nextFit);
+    cancelAnimations(animations);
+    rebaseActiveToMiddleCycle();
+    ensureVisibleForCameras([activeCamera, wallCameraForPlacement(activePlacement)]);
+    scene.set('focused');
+    stage.dataset.mode = scene.mode;
+    scheduleCloseCoverCapture(token);
+    pruneImages();
+    syncPhotoURL(nextIndex);
+    if (!pendingNavigationSteps) primeCloseView();
+    if (previousHadFocus) incomingOverlay.focus({ preventScroll: true });
     flushNavigationInput();
   }
 
@@ -1959,6 +2240,12 @@
     const interrupted = scene.mode !== 'focused';
     const displayedCamera = interrupted ? currentCamera() : null;
     const displayedRect = interrupted && activeOverlay ? activeOverlay.getBoundingClientRect() : null;
+    if (viewerOpen && activeOverlay) {
+      const viewerRect = activeOverlay.getBoundingClientRect();
+      activeOverlayRect = { left: viewerRect.left, top: viewerRect.top,
+        width: viewerRect.width, height: viewerRect.height };
+    }
+    clearViewerState();
     const token = sceneStart('closing');
     clearNavigationInput();
     cancelAnimations([...scene.animations]);
@@ -2079,7 +2366,7 @@
   }
 
   function finishClose() {
-    swipe.reset(); clearHdrPreloads();
+    swipe.reset(); clearHdrPreloads(); clearViewerState();
     activeIndex = -1; activeOrderPos = -1;
     activePlacement = null; activeCamera = null; activeOverlay = null; activeOverlayRect = null;
     closePreparation = null;
@@ -2421,41 +2708,211 @@
   lbChips.addEventListener('touchend', endChipsTouch);
   lbChips.addEventListener('touchcancel', endChipsTouch);
 
+  /* ---------- Full-screen image viewer gestures ---------- */
+  function viewerImageTarget(target) {
+    return !!(target && target.closest && target.closest('.focus-photo') === activeOverlay);
+  }
+
+  function viewerControlTarget(target) {
+    return !!(target && target.closest && target.closest('button, a, #lbInfo, #lbRating'));
+  }
+
+  function viewerPointerDown(event) {
+    if (!viewerOpen || scene.mode !== 'focused') return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    clearViewerTapTimer();
+    if (viewerControlTarget(event.target)) {
+      viewerLastTap = null;
+      return;
+    }
+    if (!viewerImageTarget(event.target)) {
+      if (event.target === lightbox && !viewerPointers.size && !viewerBackground) {
+        viewerBackground = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+        try { lightbox.setPointerCapture(event.pointerId); } catch (_) {}
+      }
+      return;
+    }
+    if (viewerBackground) return;
+    if (viewerPointers.size >= 2) return;
+    viewerPointers.set(event.pointerId, {
+      id: event.pointerId,
+      type: event.pointerType,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      startPanX: viewerPanX,
+      startPanY: viewerPanY,
+      moved: false,
+    });
+    try { lightbox.setPointerCapture(event.pointerId); } catch (_) {}
+    if (viewerPointers.size === 2) {
+      const entries = [...viewerPointers.values()];
+      const midX = (entries[0].x + entries[1].x) / 2;
+      const midY = (entries[0].y + entries[1].y) / 2;
+      viewerPinch = {
+        distance: Math.max(1, Math.hypot(entries[0].x - entries[1].x, entries[0].y - entries[1].y)),
+        zoom: viewerZoom,
+        u: (midX - viewerFit.left - viewerPanX) / viewerZoom,
+        v: (midY - viewerFit.top - viewerPanY) / viewerZoom,
+      };
+      viewerLastTap = null;
+      entries.forEach(entry => { entry.moved = true; });
+    }
+  }
+
+  function viewerPointerMove(event) {
+    if (!viewerOpen) return;
+    if (viewerBackground && viewerBackground.id === event.pointerId) {
+      if (Math.hypot(event.clientX - viewerBackground.x, event.clientY - viewerBackground.y) > 10) {
+        viewerBackground.moved = true;
+      }
+      return;
+    }
+    const entry = viewerPointers.get(event.pointerId);
+    if (!entry) return;
+    entry.x = event.clientX;
+    entry.y = event.clientY;
+    if (!entry.moved && Math.hypot(event.clientX - entry.startX, event.clientY - entry.startY) > 8) {
+      entry.moved = true;
+    }
+    if (viewerPinch && viewerPointers.size >= 2) {
+      const entries = [...viewerPointers.values()].slice(0, 2);
+      const midX = (entries[0].x + entries[1].x) / 2;
+      const midY = (entries[0].y + entries[1].y) / 2;
+      const distance = Math.max(1, Math.hypot(entries[0].x - entries[1].x, entries[0].y - entries[1].y));
+      viewerZoom = Math.max(1, Math.min(VIEWER_MAX_ZOOM,
+        viewerPinch.zoom * distance / viewerPinch.distance));
+      viewerPanX = midX - viewerFit.left - viewerPinch.u * viewerZoom;
+      viewerPanY = midY - viewerFit.top - viewerPinch.v * viewerZoom;
+      clampViewerPan();
+      applyViewerTransform(activeOverlay);
+      return;
+    }
+    if (!entry.moved || viewerZoom <= 1.01) return;
+    viewerPanX = entry.startPanX + event.clientX - entry.startX;
+    viewerPanY = entry.startPanY + event.clientY - entry.startY;
+    clampViewerPan();
+    applyViewerTransform(activeOverlay);
+  }
+
+  function finishViewerPointer(event, cancelled) {
+    if (!viewerOpen) return;
+    if (viewerBackground && viewerBackground.id === event.pointerId) {
+      const press = viewerBackground;
+      viewerBackground = null;
+      if (!cancelled && !press.moved) exitViewer();
+      return;
+    }
+    const entry = viewerPointers.get(event.pointerId);
+    if (!entry) return;
+    entry.x = event.clientX;
+    entry.y = event.clientY;
+    viewerPointers.delete(event.pointerId);
+    if (viewerPinch) {
+      viewerPinch = null;
+      const remaining = [...viewerPointers.values()][0];
+      if (remaining) {
+        remaining.startX = remaining.x;
+        remaining.startY = remaining.y;
+        remaining.startPanX = viewerPanX;
+        remaining.startPanY = viewerPanY;
+        remaining.moved = true;
+      }
+      viewerLastTap = null;
+      return;
+    }
+    if (cancelled) {
+      viewerLastTap = null;
+      return;
+    }
+    if (entry.moved) {
+      if (!viewerPointers.size && entry.type !== 'mouse' && viewerZoom <= 1.01) {
+        const dx = entry.x - entry.startX;
+        const dy = entry.y - entry.startY;
+        const threshold = Math.min(80, Math.max(48, vw * 0.12));
+        if (Math.abs(dx) >= threshold && Math.abs(dx) > Math.abs(dy) * 1.3) {
+          viewerLastTap = null;
+          requestNavigation(dx < 0 ? 1 : -1);
+        }
+      }
+      return;
+    }
+    if (!viewerPointers.size) handleViewerTap(entry.x, entry.y);
+  }
+
   /* ---------- Lightbox and resize events ---------- */
-  $('#lbClose').addEventListener('click', closePhoto);
+  $('#lbClose').addEventListener('click', function () {
+    if (viewerOpen) exitViewer(); else closePhoto();
+  });
   $('#lbPrev').addEventListener('click', function () { requestNavigation(-1); });
   $('#lbNext').addEventListener('click', function () { requestNavigation(1); });
   lightbox.addEventListener('wheel', beginLightboxWheelNavigation, { passive: false });
   lightbox.addEventListener('pointerdown', function (event) {
+    if (viewerOpen) { viewerPointerDown(event); return; }
     if (event.pointerType === 'mouse') {
       if (event.target === lightbox) closePhoto();
+      else if (event.button === 0 && viewerImageTarget(event.target) && scene.mode === 'focused') {
+        detailPointer = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+        try { lightbox.setPointerCapture(event.pointerId); } catch (_) {}
+      }
       return;
     }
-    const eligible = !event.target.closest('button, a, #lbInfo')
+    const eligible = !event.target.closest('button, a, #lbInfo, #lbRating')
       && scene.mode !== 'wall' && scene.mode !== 'closing';
     swipe.down(event.pointerId, event.clientX, event.clientY, event.timeStamp, vw, eligible);
     swipeBackdrop = event.target === lightbox;
+    swipePhoto = viewerImageTarget(event.target);
     // Capture only an eligible gesture; native pan/pinch can still cancel it.
     if (eligible) { try { lightbox.setPointerCapture(event.pointerId); } catch (_) {} }
   });
   lightbox.addEventListener('pointermove', event => {
-    if (event.pointerType !== 'mouse') swipe.move(event.pointerId, event.clientX, event.clientY);
+    if (viewerOpen) { viewerPointerMove(event); return; }
+    if (event.pointerType === 'mouse') {
+      if (!detailPointer || detailPointer.id !== event.pointerId) return;
+      if (Math.abs(event.clientX - detailPointer.x) > CLICK_MAX_MOVE
+        || Math.abs(event.clientY - detailPointer.y) > CLICK_MAX_MOVE) {
+        detailPointer.moved = true;
+      }
+      return;
+    }
+    swipe.move(event.pointerId, event.clientX, event.clientY);
   });
   lightbox.addEventListener('pointerup', event => {
-    if (event.pointerType === 'mouse') return;
+    if (viewerOpen) { finishViewerPointer(event, false); return; }
+    if (event.pointerType === 'mouse') {
+      const press = detailPointer;
+      if (!press || press.id !== event.pointerId) return;
+      detailPointer = null;
+      if (press.moved || scene.mode !== 'focused') return;
+      enterViewer(event.clientX, event.clientY);
+      return;
+    }
     const result = swipe.up(event.pointerId, event.clientX, event.clientY, event.timeStamp);
-    if (result?.direction) requestNavigation(result.direction);
-    else if (result?.tap && swipeBackdrop) closePhoto();
+    if (result?.direction) { requestNavigation(result.direction); return; }
+    if (!result?.tap) return;
+    if (swipeBackdrop) { closePhoto(); return; }
+    if (!swipePhoto || scene.mode !== 'focused') return;
+    const press = photoLongPress;
+    if (press && press.pointerId === event.pointerId
+      && !press.moved && performance.now() - press.startedAt >= 550) return;
+    enterViewer(event.clientX, event.clientY);
   });
-  lightbox.addEventListener('pointercancel', event => swipe.cancel(event.pointerId));
-  lightbox.addEventListener('lostpointercapture', event => swipe.cancel(event.pointerId));
+  lightbox.addEventListener('pointercancel', event => {
+    if (viewerOpen) { finishViewerPointer(event, true); return; }
+    detailPointer = null;
+    swipe.cancel(event.pointerId);
+  });
+  lightbox.addEventListener('lostpointercapture', event => {
+    if (viewerOpen) { finishViewerPointer(event, true); return; }
+    detailPointer = null;
+    swipe.cancel(event.pointerId);
+  });
 
   /* ---------- Touch long-press: photo-only viewer ---------- */
   // A long-press on the focused photograph opens the detail image URL in the
   // browser, which hands it to the platform's native image viewer: pinch-zoom,
   // save and share, with no gallery chrome around it.
-  let photoLongPress = null;
-
   function cancelPhotoLongPress() {
     photoLongPress = null;
   }
@@ -2475,6 +2932,7 @@
 
   lightbox.addEventListener('pointerdown', function (event) {
     if (event.pointerType === 'mouse') return;
+    if (viewerOpen) return;
     if (!event.isPrimary) { cancelPhotoLongPress(); return; }
     const target = event.target.closest ? event.target.closest('.focus-photo') : null;
     if (!target || target !== activeOverlay || scene.mode !== 'focused') return;
@@ -2503,10 +2961,40 @@
   });
 
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && scene.mode !== 'wall') { event.preventDefault(); closePhoto(); return; }
+    if (event.key === 'Escape' && scene.mode !== 'wall') {
+      event.preventDefault();
+      if (viewerOpen) exitViewer(); else closePhoto();
+      return;
+    }
     if (scene.mode !== 'wall') {
+      const photoFocused = !!activeOverlay
+        && (document.activeElement === activeOverlay || activeOverlay.contains(document.activeElement));
+      if (photoFocused && (event.key === 'Enter' || event.key === ' ')) {
+        if (event.key === ' ') { event.preventDefault(); return; }
+        if (event.repeat) return;
+        event.preventDefault();
+        if (viewerOpen) exitViewer(); else enterViewer();
+        return;
+      }
+      if (viewerOpen && !event.ctrlKey && !event.metaKey && !event.altKey
+        && ['+', '=', '-', '_', '0'].includes(event.key)) {
+        event.preventDefault();
+        clearViewerTapTimer();
+        const centerX = vw / 2;
+        const centerY = (uiVh || vh) / 2;
+        if (event.key === '0') {
+          viewerZoom = 1; viewerPanX = 0; viewerPanY = 0;
+          applyViewerTransform(activeOverlay);
+          $('#lbStatus').textContent = 'Fit to screen.';
+        } else if (event.key === '+' || event.key === '=') {
+          zoomViewerAt(centerX, centerY, viewerZoom * 1.5);
+        } else {
+          zoomViewerAt(centerX, centerY, viewerZoom / 1.5);
+        }
+        return;
+      }
       if (event.key === 'Tab') {
-        const controls = [...lightbox.querySelectorAll('button, a[href]')].filter(el => !el.hidden);
+        const controls = [...lightbox.querySelectorAll('button, a[href], [tabindex="0"]')].filter(el => !el.hidden);
         const current = controls.indexOf(document.activeElement);
         event.preventDefault();
         controls[GalleryLayout.mod(current + (event.shiftKey ? -1 : 1), controls.length)].focus();
@@ -2533,6 +3021,27 @@
       if (target) target.el.focus({ preventScroll: true });
     }
   });
+  document.addEventListener('keyup', function (event) {
+    if (event.key !== ' ' || scene.mode !== 'focused') return;
+    if (!activeOverlay || (document.activeElement !== activeOverlay
+      && !activeOverlay.contains(document.activeElement))) return;
+    event.preventDefault();
+    if (viewerOpen) exitViewer(); else enterViewer();
+  });
+
+  function resizeViewerLayout() {
+    if (!viewerOpen) return;
+    viewerFit = viewerFitRect();
+    activeOverlayRect = viewerFit;
+    if (activeOverlay) {
+      setOverlayRect(activeOverlay, viewerFit);
+      clampViewerPan();
+      applyViewerTransform(activeOverlay);
+      upgradeOverlay(activeOverlay, activeIndex);
+    }
+    anchorLightboxInfo(viewerFit);
+    scheduleDetailNavSync();
+  }
 
   let resizeTimer = null;
   function handleResize() {
@@ -2552,6 +3061,15 @@
       updateViewport();
       invalidateCloseCover();
       activeCamera = cameraForPlacement(activePlacement);
+      if (viewerOpen) {
+        resizeViewerLayout();
+        setWallState(activeCamera);
+        ensureVisibleForCameras([activeCamera]);
+        layoutDeferred = true;
+        closePreparation = null;
+        scheduleCloseCoverCapture(scene.token);
+        return;
+      }
       activeOverlayRect = floatingRect(activePlacement, activeCamera);
       anchorLightboxInfo(activeOverlayRect);
       setWallState(activeCamera);
@@ -2576,8 +3094,16 @@
       if (scene.mode === 'focused' && activePlacement) {
         invalidateCloseCover();
         activeCamera = cameraForPlacement(activePlacement);
+        if (viewerOpen) {
+          resizeViewerLayout();
+          setWallState(activeCamera);
+          ensureVisibleForCameras([activeCamera]);
+          closePreparation = null;
+          scheduleCloseCoverCapture(scene.token);
+          return;
+        }
         activeOverlayRect = floatingRect(activePlacement, activeCamera);
-      anchorLightboxInfo(activeOverlayRect);
+        anchorLightboxInfo(activeOverlayRect);
         setWallState(activeCamera);
         if (activeOverlay) setOverlayRect(activeOverlay, activeOverlayRect);
         scheduleDetailNavSync();
@@ -2609,9 +3135,9 @@
   }
   stage.dataset.mode = scene.mode;
   if (location.hash) openFromURL();
-  window.addEventListener('pagehide', () => { rememberView(); stopInertia(); stopWheelInertia(); clearHdrPreloads(); });
+  window.addEventListener('pagehide', () => { rememberView(); stopInertia(); stopWheelInertia(); clearHdrPreloads(); clearViewerTapTimer(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { rememberView(); stopInertia(); stopWheelInertia(); swipe.reset(); imageLoader.pause(); clearHdrPreloads(); }
+    if (document.hidden) { rememberView(); stopInertia(); stopWheelInertia(); swipe.reset(); imageLoader.pause(); clearHdrPreloads(); clearViewerTapTimer(); }
     else { imageLoader.resume(); if (scene.mode === 'wall') ensureVisibleForCameras([normalCamera()]); }
   });
 })();
