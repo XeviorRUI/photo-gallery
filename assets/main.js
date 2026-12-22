@@ -79,11 +79,14 @@
     document.documentElement.classList.add('behind-chrome');
   }
   const focusBackdrop = $('#focusBackdrop');
+  const viewerBackdrop = $('#viewerBackdrop');
   if (behindChrome) {
     // The lightbox only spans the visible viewport; keep the shade on the page
     // (the full layout viewport) so the toolbar strip is covered consistently.
     lightbox.parentNode.insertBefore(focusBackdrop, lightbox);
     focusBackdrop.classList.add('behind-chrome');
+    lightbox.parentNode.insertBefore(viewerBackdrop, lightbox);
+    viewerBackdrop.classList.add('behind-chrome');
   }
   const focusLayer = $('#focusLayer');
   const lbTitle = $('#lbTitle');
@@ -211,6 +214,7 @@
   const VIEWER_MAX_ZOOM = 5;
   const VIEWER_TAP_DELAY = 320;
   const VIEWER_SWITCH_MS = 280;
+  const VIEWER_MOTION_MS = 300;
   let viewerOpen = false;
   let viewerZoom = 1;
   let viewerPanX = 0;
@@ -221,6 +225,7 @@
   let viewerTapTimer = 0;
   let viewerLastTap = null;
   let viewerBackground = null;
+  let viewerTransition = null;
   let detailPointer = null;
   let swipePhoto = false;
   let photoLongPress = null;
@@ -1291,10 +1296,12 @@
 
   function zoomViewerAt(clientX, clientY, nextZoom) {
     if (!viewerOpen || !viewerFit || !activeOverlay) return;
+    if (viewerTransition) finishViewerTransition();
     const zoom = Math.max(1, Math.min(VIEWER_MAX_ZOOM, nextZoom));
     if (Math.abs(zoom - viewerZoom) < 0.0001) {
       clampViewerPan();
       applyViewerTransform(activeOverlay);
+      updateViewerZoomClass();
       return;
     }
     const pointX = (clientX - viewerFit.left - viewerPanX) / viewerZoom;
@@ -1304,6 +1311,7 @@
     viewerPanY = clientY - viewerFit.top - pointY * zoom;
     clampViewerPan();
     applyViewerTransform(activeOverlay);
+    updateViewerZoomClass();
   }
 
   function toggleViewerZoomAt(clientX, clientY) {
@@ -1312,11 +1320,23 @@
       viewerPanX = 0;
       viewerPanY = 0;
       applyViewerTransform(activeOverlay);
+      updateViewerZoomClass();
       $('#lbStatus').textContent = 'Fit to screen.';
       return;
     }
     zoomViewerAt(clientX, clientY, Math.min(VIEWER_MAX_ZOOM, 2));
     $('#lbStatus').textContent = 'Zoom ' + Math.round(viewerZoom * 100) + ' percent.';
+  }
+
+  function updateViewerZoomClass() {
+    const zoomed = viewerOpen && viewerZoom > 1.0001;
+    lightbox.classList.toggle('is-viewer-zoomed', zoomed);
+    if (!zoomed || !activeOverlay) return;
+    const focused = document.activeElement;
+    if (focused && ((lbRating && lbRating.contains(focused))
+      || (lbChips && lbChips.contains(focused)))) {
+      activeOverlay.focus({ preventScroll: true });
+    }
   }
 
   function clearViewerTapTimer() {
@@ -1339,28 +1359,83 @@
     detailPointer = null;
     swipePhoto = false;
     cancelPhotoLongPress();
-    lightbox.classList.remove('is-viewer');
+    lightbox.classList.remove('is-viewer', 'is-viewer-zoomed');
     if (activeOverlay) activeOverlay.setAttribute('aria-label', 'Open full-screen image viewer');
+  }
+
+  function settleViewerTransition(transition) {
+    if (!transition || viewerTransition !== transition) return;
+    viewerTransition = null;
+    if (transition.open) {
+      if (activeOverlay && transition.toRect) {
+        setOverlayRect(activeOverlay, transition.toRect);
+        applyViewerTransform(activeOverlay);
+      }
+      viewerBackdrop.style.opacity = '1';
+    } else {
+      if (activeOverlay && transition.toRect) {
+        setOverlayRect(activeOverlay, transition.toRect);
+        setOverlayDepth(activeOverlay, 'float');
+      }
+      viewerBackdrop.style.opacity = '0';
+    }
+    transition.animations.forEach(function (animation) {
+      try { animation.cancel(); } catch (_) {}
+    });
+    scheduleDetailNavSync();
+  }
+
+  function finishViewerTransition() {
+    if (viewerTransition) settleViewerTransition(viewerTransition);
+  }
+
+  function startViewerTransition(open, fromRect, toRect) {
+    if (!activeOverlay || !fromRect || !toRect) return;
+    finishViewerTransition();
+    const fromOpacity = parseFloat(getComputedStyle(viewerBackdrop).opacity) || 0;
+    const toOpacity = open ? 1 : 0;
+    if (reducedMotion) {
+      if (open) {
+        setOverlayRect(activeOverlay, toRect);
+        applyViewerTransform(activeOverlay);
+      } else {
+        setOverlayRect(activeOverlay, toRect);
+        setOverlayDepth(activeOverlay, 'float');
+      }
+      viewerBackdrop.style.opacity = String(toOpacity);
+      scheduleDetailNavSync();
+      return;
+    }
+    const animations = animateOverlay(activeOverlay, fromRect, toRect, 'float', 'float', VIEWER_MOTION_MS);
+    animations.push(viewerBackdrop.animate(
+      [{ opacity: fromOpacity }, { opacity: toOpacity }],
+      animationOptions(VIEWER_MOTION_MS)
+    ));
+    const transition = { open: open, animations: animations, toRect: toRect };
+    viewerTransition = transition;
+    Promise.all(animations.map(function (animation) {
+      return animation.finished.catch(function () {});
+    })).then(function () {
+      settleViewerTransition(transition);
+    });
   }
 
   function enterViewer(clientX, clientY) {
     if (viewerOpen || scene.mode !== 'focused' || !activeOverlay || activeIndex < 0) return;
+    finishViewerTransition();
+    if (viewerOpen) return;
     cancelPhotoLongPress();
     clearViewerTapTimer();
+    const fromRect = activeOverlay.getBoundingClientRect();
     viewerOpen = true;
     viewerZoom = 1;
     viewerPanX = 0;
     viewerPanY = 0;
     viewerFit = viewerFitRect();
     lightbox.classList.add('is-viewer');
+    lightbox.classList.remove('is-viewer-zoomed');
     activeOverlay.setAttribute('aria-label', 'Exit full-screen image viewer');
-    focusBackdrop.style.backgroundColor = '#000';
-    focusBackdrop.style.backdropFilter = 'none';
-    focusBackdrop.style.webkitBackdropFilter = 'none';
-    focusBackdrop.style.opacity = '1';
     activeOverlayRect = viewerFit;
-    setOverlayRect(activeOverlay, viewerFit);
-    applyViewerTransform(activeOverlay);
     setOverlayDepth(activeOverlay, 'float');
     anchorLightboxInfo(viewerFit);
     scheduleDetailNavSync();
@@ -1369,11 +1444,14 @@
       : null;
     if (document.activeElement !== activeOverlay) activeOverlay.focus({ preventScroll: true });
     $('#lbStatus').textContent = 'Full-screen image viewer. Click the image again to exit; double click to zoom.';
+    startViewerTransition(true, fromRect, viewerFit);
   }
 
   function exitViewer() {
     if (!viewerOpen) return;
+    finishViewerTransition();
     clearViewerTapTimer();
+    const fromRect = activeOverlay ? activeOverlay.getBoundingClientRect() : activeOverlayRect;
     const rect = activePlacement && activeCamera
       ? floatingRect(activePlacement, activeCamera)
       : activeOverlayRect;
@@ -1381,14 +1459,11 @@
     setBackdrop(true);
     if (rect) {
       activeOverlayRect = rect;
-      if (activeOverlay) {
-        setOverlayRect(activeOverlay, rect);
-        setOverlayDepth(activeOverlay, 'float');
-      }
       anchorLightboxInfo(rect);
     }
     scheduleDetailNavSync();
     $('#lbStatus').textContent = 'Photograph details.';
+    startViewerTransition(false, fromRect, rect);
   }
 
   function handleViewerTap(clientX, clientY) {
@@ -2043,6 +2118,7 @@
   async function navigate(steps) {
     if (scene.mode !== 'focused' || items.length < 2 || !steps) return;
     if (viewerOpen) return navigateViewer(steps);
+    finishViewerTransition();
     const nextPlacement = placementAfterSteps(activePlacement, steps);
     if (!nextPlacement) return;
 
@@ -2147,6 +2223,7 @@
 
   async function navigateViewer(steps) {
     if (scene.mode !== 'focused' || items.length < 2 || !steps || !viewerOpen) return;
+    finishViewerTransition();
     const nextPlacement = placementAfterSteps(activePlacement, steps);
     if (!nextPlacement) return;
     const nextOrderPos = wrappedOrderPos(activeOrderPos + steps * rowStride);
@@ -2210,6 +2287,7 @@
     viewerZoom = 1;
     viewerPanX = 0;
     viewerPanY = 0;
+    lightbox.classList.remove('is-viewer-zoomed');
     activeSwitchSteps = 0;
     setWallState(nextCamera);
     setOverlayRect(incomingOverlay, nextFit);
@@ -2240,12 +2318,15 @@
     const interrupted = scene.mode !== 'focused';
     const displayedCamera = interrupted ? currentCamera() : null;
     const displayedRect = interrupted && activeOverlay ? activeOverlay.getBoundingClientRect() : null;
-    if (viewerOpen && activeOverlay) {
+    finishViewerTransition();
+    const closingFromViewer = viewerOpen;
+    if (closingFromViewer && activeOverlay) {
       const viewerRect = activeOverlay.getBoundingClientRect();
       activeOverlayRect = { left: viewerRect.left, top: viewerRect.top,
         width: viewerRect.width, height: viewerRect.height };
     }
     clearViewerState();
+    viewerBackdrop.style.opacity = '0';
     const token = sceneStart('closing');
     clearNavigationInput();
     cancelAnimations([...scene.animations]);
@@ -2366,7 +2447,8 @@
   }
 
   function finishClose() {
-    swipe.reset(); clearHdrPreloads(); clearViewerState();
+    swipe.reset(); clearHdrPreloads(); finishViewerTransition(); clearViewerState();
+    viewerBackdrop.style.opacity = '0';
     activeIndex = -1; activeOrderPos = -1;
     activePlacement = null; activeCamera = null; activeOverlay = null; activeOverlayRect = null;
     closePreparation = null;
@@ -2985,6 +3067,7 @@
         if (event.key === '0') {
           viewerZoom = 1; viewerPanX = 0; viewerPanY = 0;
           applyViewerTransform(activeOverlay);
+          updateViewerZoomClass();
           $('#lbStatus').textContent = 'Fit to screen.';
         } else if (event.key === '+' || event.key === '=') {
           zoomViewerAt(centerX, centerY, viewerZoom * 1.5);
@@ -3047,6 +3130,7 @@
   function handleResize() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
+      finishViewerTransition();
       fitBehindChrome();
       if (scene.mode === 'wall') {
         layout();
@@ -3090,6 +3174,7 @@
     if (!behindChrome) return;
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
+      finishViewerTransition();
       updateViewport();
       if (scene.mode === 'focused' && activePlacement) {
         invalidateCloseCover();

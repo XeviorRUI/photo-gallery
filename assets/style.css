@@ -340,6 +340,15 @@ button {
   background: linear-gradient(to top, var(--bg) 0%, var(--bg) 55%, transparent 100%);
   pointer-events: none;
 }
+.viewer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+.viewer-backdrop.behind-chrome { z-index: 41; }
 .focus-layer {
   position: absolute;
   inset: 0;
@@ -374,10 +383,20 @@ button {
   --chip-bg: rgba(245, 242, 233, 0.09);
   --chip-ink: rgba(255, 255, 255, 0.85);
   --info-gradient: linear-gradient(to top, rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0) 70%);
-  background: #000;
   color: var(--ink);
 }
 .lightbox.is-viewer .focus-photo { touch-action: none; }
+.lightbox.is-viewer .lb-chips,
+.lightbox.is-viewer .lb-rating {
+  transition: opacity 0.2s ease, visibility 0s linear 0s;
+}
+.lightbox.is-viewer.is-viewer-zoomed .lb-chips,
+.lightbox.is-viewer.is-viewer-zoomed .lb-rating {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
 .lightbox.is-viewer .lb-info {
   top: auto !important;
   bottom: 0;
