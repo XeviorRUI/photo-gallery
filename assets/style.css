@@ -56,7 +56,7 @@
   --chip-bg: rgba(255, 255, 255, 0.7);
   --page-accent-one: rgba(255, 255, 255, 0);
   --page-accent-two: rgba(255, 255, 255, 0);
-  --topbar-from: rgba(255, 255, 255, 0.94);
+  --topbar-from: #ffffff;
   --brand-mask-strong: rgba(255, 255, 255, 0.92);
   --brand-mask-mid: rgba(255, 255, 255, 0.56);
   --brand-mask-soft: rgba(255, 255, 255, 0.18);
@@ -124,8 +124,14 @@ button {
     transparent 92%
   );
   filter: blur(14px);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--brand-mask-cut, 0px)), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--brand-mask-cut, 0px)), transparent 100%);
+  -webkit-mask-image:
+    linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--brand-mask-cut, 0px)), transparent 100%),
+    linear-gradient(to right, #000 0%, #000 55%, transparent 100%);
+  mask-image:
+    linear-gradient(to bottom, #000 0%, #000 calc(100% - var(--brand-mask-cut, 0px)), transparent 100%),
+    linear-gradient(to right, #000 0%, #000 55%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
   pointer-events: none;
 }
 .site-title {
