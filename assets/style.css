@@ -100,6 +100,13 @@ body {
   pointer-events: none;
   transition: background-color 520ms ease;
 }
+.chrome-tint-bottom {
+  top: auto;
+  bottom: 0;
+  height: max(12px, env(safe-area-inset-bottom));
+  /* Safari ignores this opacity when sampling the solid tint. */
+  opacity: 0.12;
+}
 html.viewer-open .chrome-tint { background-color: #000; }
 button {
   color: inherit;
