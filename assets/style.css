@@ -216,7 +216,10 @@ button {
   opacity: 1;
   box-shadow: 0 var(--brick-shadow-y) var(--brick-shadow-blur) var(--brick-shadow-color);
   transition: filter 0.25s ease;
+  -webkit-tap-highlight-color: transparent;
 }
+.brick:focus,
+.brick:focus-visible { outline: none; }
 .brick.is-focus-source {
   opacity: 0;
   pointer-events: none;
