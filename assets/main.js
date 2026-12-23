@@ -73,7 +73,6 @@
   const hint = $('#hint');
   const siteTitle = $('#siteTitle');
   const siteSubtitle = $('#siteSubtitle');
-  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   const lightbox = $('#lightbox');
   if (behindChrome) {
     lightbox.classList.add('behind-chrome');
@@ -285,7 +284,6 @@
 
   function applySiteConfig() {
     document.documentElement.dataset.theme = siteConfig.theme;
-    syncViewerChrome();
     siteTitle.textContent = siteConfig.title;
     siteSubtitle.textContent = siteConfig.subtitle;
     siteSubtitle.hidden = !siteConfig.showSubtitle || !siteConfig.subtitle;
@@ -1363,17 +1361,9 @@
     viewerTapTimer = 0;
   }
 
-  function syncViewerChrome() {
-    document.documentElement.classList.toggle('viewer-open', viewerOpen);
-    if (themeColorMeta) {
-      themeColorMeta.content = viewerOpen ? '#000000' : (lightTheme ? '#ffffff' : '#0e100f');
-    }
-  }
-
   function clearViewerState() {
     clearViewerTapTimer();
     viewerOpen = false;
-    syncViewerChrome();
     viewerZoom = 1;
     viewerPanX = 0;
     viewerPanY = 0;
@@ -1505,7 +1495,6 @@
     const fromRect = activeOverlay.getBoundingClientRect();
     const oldMetadata = captureViewerMetadata();
     viewerOpen = true;
-    syncViewerChrome();
     viewerZoom = 1;
     viewerPanX = 0;
     viewerPanY = 0;
