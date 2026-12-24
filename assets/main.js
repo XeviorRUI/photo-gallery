@@ -1364,6 +1364,7 @@
   function clearViewerState() {
     clearViewerTapTimer();
     viewerOpen = false;
+    document.documentElement.classList.remove('viewer-open');
     viewerZoom = 1;
     viewerPanX = 0;
     viewerPanY = 0;
@@ -1495,6 +1496,7 @@
     const fromRect = activeOverlay.getBoundingClientRect();
     const oldMetadata = captureViewerMetadata();
     viewerOpen = true;
+    document.documentElement.classList.add('viewer-open');
     viewerZoom = 1;
     viewerPanX = 0;
     viewerPanY = 0;

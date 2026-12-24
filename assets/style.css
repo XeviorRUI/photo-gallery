@@ -88,6 +88,26 @@ body {
   user-select: none;
   -webkit-user-select: none;
 }
+/* Safari 26 samples a fixed edge's solid background-color for browser chrome.
+   Keep the tint layer nearly transparent so the page gradients stay visible. */
+.chrome-tint {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: max(12px, env(safe-area-inset-top));
+  z-index: 60;
+  background-color: var(--topbar-from);
+  opacity: 0.1;
+  pointer-events: none;
+  transition: background-color 520ms ease;
+}
+.chrome-tint-bottom {
+  top: auto;
+  bottom: 0;
+  height: max(12px, env(safe-area-inset-bottom));
+}
+html.viewer-open .chrome-tint { background-color: #000; }
 button {
   color: inherit;
   font-family: inherit;
@@ -684,7 +704,8 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; stroke: transparen
   .star-hdr,
   .focus-photo.is-hdr-applied > img:not(.focus-hdr),
   .focus-photo.is-hdr-closing > img:not(.focus-hdr),
-  .focus-photo.is-hdr-closing img.focus-hdr { transition: none; }
+  .focus-photo.is-hdr-closing img.focus-hdr,
+  .chrome-tint { transition: none; }
 }
 
 @media (max-width: 720px) {
