@@ -1365,6 +1365,7 @@
     clearViewerTapTimer();
     viewerOpen = false;
     document.documentElement.classList.remove('viewer-open');
+    document.documentElement.classList.remove('viewer-exited');
     viewerZoom = 1;
     viewerPanX = 0;
     viewerPanY = 0;
@@ -1496,6 +1497,7 @@
     const fromRect = activeOverlay.getBoundingClientRect();
     const oldMetadata = captureViewerMetadata();
     viewerOpen = true;
+    document.documentElement.classList.remove('viewer-exited');
     document.documentElement.classList.add('viewer-open');
     viewerZoom = 1;
     viewerPanX = 0;
@@ -1527,6 +1529,7 @@
       ? floatingRect(activePlacement, activeCamera)
       : activeOverlayRect;
     clearViewerState();
+    document.documentElement.classList.add('viewer-exited');
     setBackdrop(true);
     if (rect) {
       activeOverlayRect = rect;

@@ -108,7 +108,12 @@ body {
   height: max(12px, env(safe-area-inset-bottom));
   display: none;
 }
-html.viewer-open .chrome-tint-bottom { display: block; }
+html.viewer-open .chrome-tint-bottom,
+html.viewer-exited .chrome-tint-bottom { display: block; }
+html.viewer-exited:not(.viewer-open) .chrome-tint-bottom {
+  background-color: var(--topbar-from);
+  transition: none;
+}
 html.viewer-open .chrome-tint { background-color: #000; }
 button {
   color: inherit;
