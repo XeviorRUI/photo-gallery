@@ -337,7 +337,10 @@ button {
   }
 }
 /* Keep Safari's bottom edge sampler off the fixed dialog in detail view. */
-.lightbox.behind-chrome:not(.is-viewer) { clip-path: inset(0 0 8px 0); }
+.lightbox.behind-chrome:not(.is-viewer) {
+  bottom: 8px;
+  height: auto;
+}
 .lightbox.is-active { pointer-events: auto; }
 .focus-backdrop {
   position: absolute;
