@@ -108,7 +108,7 @@ body {
   height: max(12px, env(safe-area-inset-bottom));
   display: none;
 }
-html:has(.lightbox.is-active) .chrome-tint-bottom { display: block; }
+html:has(.lightbox.is-active.is-ready) .chrome-tint-bottom { display: block; }
 html.viewer-open .chrome-tint { background-color: #000; }
 button {
   color: inherit;
