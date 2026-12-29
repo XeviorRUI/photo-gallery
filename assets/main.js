@@ -26,7 +26,7 @@
   const DIRECT_SWITCH_MAX_MS = 980;
   const NAV_SPRING_STIFFNESS = 200;
   const NAV_SPRING_DAMPING = 2 * Math.sqrt(NAV_SPRING_STIFFNESS);
-  const NAV_MAX_SPEED = 2.6;
+  const NAV_MAX_SPEED = 3;
   const LIGHTBOX_WHEEL_STEP = 72;
   const LIGHTBOX_WHEEL_GAP_MS = 110;
   const MOTION_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
