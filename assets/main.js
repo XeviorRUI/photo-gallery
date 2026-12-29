@@ -26,6 +26,7 @@
   const DIRECT_SWITCH_MAX_MS = 980;
   const NAV_SPRING_STIFFNESS = 200;
   const NAV_SPRING_DAMPING = 2 * Math.sqrt(NAV_SPRING_STIFFNESS);
+  const NAV_MAX_SPEED = 2.6;
   const LIGHTBOX_WHEEL_STEP = 72;
   const LIGHTBOX_WHEEL_GAP_MS = 110;
   const MOTION_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
@@ -164,7 +165,7 @@
   const wanted = new Map(), semantic = new Map(), keepSources = new Set();
   const foregroundSources = new Map();
   const swipe = GallerySwipe.create();
-  let swipeBackdrop = false, navigationDirection = 1;
+  let swipeBackdrop = false, swipeNav = false, navigationDirection = 1;
   let detailNavFrame = 0;
   const scene = GalleryScene.create(mode => {
     stage.dataset.mode = mode;
@@ -208,6 +209,7 @@
   let interaction = null;
   let dragMoved = false;
   let suppressClickUntil = 0;
+  let suppressNavClickUntil = 0;
 
   let activeIndex = -1;
   let activeOrderPos = -1;
@@ -1827,13 +1829,54 @@
     image.alt = items[itemIndex].title || '';
     image.draggable = false;
     image.decoding = 'async';
-    image.src = loadedImage.currentSrc || loadedImage.src || items[itemIndex].file;
+    if (loadedImage) image.src = loadedImage.currentSrc || loadedImage.src || items[itemIndex].file;
     overlay.appendChild(shadow);
     overlay.appendChild(image);
+    if (!loadedImage) {
+      overlay.classList.add('is-loading');
+      overlay.style.backgroundColor = tone(itemIndex);
+      const loading = document.createElement('span');
+      loading.className = 'focus-loading';
+      loading.setAttribute('role', 'status');
+      const badge = document.createElement('span');
+      badge.className = 'focus-loading-badge';
+      const spinner = document.createElement('span');
+      spinner.className = 'focus-loading-spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.textContent = 'Loading photograph…';
+      badge.appendChild(spinner);
+      badge.appendChild(label);
+      loading.appendChild(badge);
+      overlay.appendChild(loading);
+      overlay.loadingIndicator = loading;
+    }
     focusLayer.appendChild(overlay);
     setOverlayRect(overlay, rect);
-    upgradeOverlay(overlay, itemIndex);
+    if (loadedImage) upgradeOverlay(overlay, itemIndex);
     return overlay;
+  }
+
+  function loadOverlayImage(overlay, itemIndex) {
+    if (!overlay || !overlay.isConnected) return Promise.reject(cancelledImageError());
+    return loadForeground(wallSourceForItem(items[itemIndex]), null).catch(function (error) {
+      if (error && error.name === 'AbortError') throw error;
+      return loadForeground(detailSource(itemIndex), null);
+    });
+  }
+
+  function finishOverlayLoading(overlay, itemIndex, loadedImage) {
+    if (!overlay || !overlay.isConnected || !overlay.classList.contains('is-loading')) return;
+    const image = overlay.querySelector('img');
+    if (!image) return;
+    image.src = loadedImage.currentSrc || loadedImage.src || items[itemIndex].file;
+    overlay.classList.remove('is-loading');
+    overlay.style.backgroundColor = '';
+    if (overlay.loadingIndicator) {
+      overlay.loadingIndicator.remove();
+      overlay.loadingIndicator = null;
+    }
+    upgradeOverlay(overlay, itemIndex);
   }
 
   function hideBrick(brick) {
@@ -2078,16 +2121,12 @@
     setPageInert(true);
     $('#lbClose').focus({ preventScroll: true });
 
-    let loadedImage;
-    try {
-      loadedImage = await previewPhoto(itemIndex, sourceBrick);
-    } catch (_) {
-      if (token === scene.token) { finishClose(); $('#wallStatus').textContent = 'Photograph unavailable. Try another image.'; }
-      return;
+    const cachedImage = sourceBrick.img.complete && sourceBrick.img.naturalWidth
+      ? sourceBrick.img : null;
+    if (cachedImage) {
+      lightbox.removeAttribute('aria-busy');
+      $('#lbStatus').textContent = '';
     }
-    if (token !== scene.token || scene.mode !== 'opening') return;
-    lightbox.removeAttribute('aria-busy');
-    $('#lbStatus').textContent = '';
 
     updateViewport();
     const placement = { brick: sourceBrick, x: sourceBrick.x };
@@ -2116,9 +2155,23 @@
     lightbox.classList.remove('is-ready');
     setBackdrop(false);
 
-    activeOverlay = createOverlay(itemIndex, loadedImage, sourceRect);
+    activeOverlay = createOverlay(itemIndex, cachedImage, sourceRect);
     setOverlayDepth(activeOverlay, 'clear');
     hideBrick(sourceBrick);
+    if (!cachedImage) {
+      const loadingOverlay = activeOverlay;
+      loadOverlayImage(loadingOverlay, itemIndex).then(function (loadedImage) {
+        finishOverlayLoading(loadingOverlay, itemIndex, loadedImage);
+        if (token === scene.token) {
+          lightbox.removeAttribute('aria-busy');
+          $('#lbStatus').textContent = '';
+        }
+      }).catch(function () {
+        if (token !== scene.token || !loadingOverlay.isConnected) return;
+        $('#wallStatus').textContent = 'Photograph unavailable. Try another image.';
+        closePhoto();
+      });
+    }
 
     const animations = [
       animateWall(sourceCamera, targetCamera, CAMERA_MOTION_MS),
@@ -2192,6 +2245,7 @@
     navVelocity = 0;
     navLastFrame = 0;
     activeSwitchSteps = 0;
+    lightbox.removeAttribute('aria-busy');
     if (scene.mode !== 'switching') return;
     scene.set('focused');
     stage.dataset.mode = scene.mode;
@@ -2262,6 +2316,8 @@
     activeCamera = segment.nextCamera;
     activeOverlay = incomingOverlay;
     activeOverlayRect = segment.nextFloatRect;
+    lightbox.removeAttribute('aria-busy');
+    $('#lbStatus').textContent = '';
     rebaseActiveToMiddleCycle();
     ensureVisibleForCameras([activeCamera, wallCameraForPlacement(activePlacement)]);
     navTargetSteps -= segment.dir;
@@ -2288,6 +2344,7 @@
       const acceleration = NAV_SPRING_STIFFNESS * (goal - segment.progress)
         - NAV_SPRING_DAMPING * localVelocity;
       localVelocity += acceleration * half;
+      localVelocity = Math.max(-NAV_MAX_SPEED, Math.min(NAV_MAX_SPEED, localVelocity));
       segment.progress += localVelocity * half;
     }
     navVelocity = localVelocity * segment.dir;
@@ -3273,10 +3330,17 @@
   $('#lbClose').addEventListener('click', function () {
     if (viewerOpen) exitViewer(); else closePhoto();
   });
-  $('#lbPrev').addEventListener('click', function () { requestNavigation(-1); });
-  $('#lbNext').addEventListener('click', function () { requestNavigation(1); });
+  $('#lbPrev').addEventListener('click', function () {
+    if (performance.now() < suppressNavClickUntil) { suppressNavClickUntil = 0; return; }
+    requestNavigation(-1);
+  });
+  $('#lbNext').addEventListener('click', function () {
+    if (performance.now() < suppressNavClickUntil) { suppressNavClickUntil = 0; return; }
+    requestNavigation(1);
+  });
   lightbox.addEventListener('wheel', beginLightboxWheelNavigation, { passive: false });
   lightbox.addEventListener('pointerdown', function (event) {
+    suppressNavClickUntil = 0;
     if (viewerOpen) { viewerPointerDown(event); return; }
     if (event.pointerType === 'mouse') {
       if (event.target === lightbox) closePhoto();
@@ -3286,13 +3350,15 @@
       }
       return;
     }
-    const eligible = !event.target.closest('button, a, #lbInfo, #lbRating')
+    const navTrigger = !!(event.target.closest && event.target.closest('.lb-nav'));
+    const eligible = (navTrigger || !event.target.closest('button, a, #lbInfo, #lbRating'))
       && scene.mode !== 'wall' && scene.mode !== 'closing';
     swipe.down(event.pointerId, event.clientX, event.clientY, event.timeStamp, vw, eligible);
     swipeBackdrop = event.target === lightbox;
     swipePhoto = viewerImageTarget(event.target);
+    swipeNav = navTrigger && eligible;
     // Capture only an eligible gesture; native pan/pinch can still cancel it.
-    if (eligible) { try { lightbox.setPointerCapture(event.pointerId); } catch (_) {} }
+    if (eligible && !navTrigger) { try { lightbox.setPointerCapture(event.pointerId); } catch (_) {} }
   });
   lightbox.addEventListener('pointermove', event => {
     if (viewerOpen) { viewerPointerMove(event); return; }
@@ -3317,7 +3383,12 @@
       return;
     }
     const result = swipe.up(event.pointerId, event.clientX, event.clientY, event.timeStamp);
-    if (result?.direction) { requestNavigation(result.direction); return; }
+    const fromNav = swipeNav;
+    swipeNav = false;
+    if (result?.direction) {
+      if (fromNav) suppressNavClickUntil = performance.now() + 350;
+      requestNavigation(result.direction); return;
+    }
     if (!result?.tap) return;
     if (swipeBackdrop) { closePhoto(); return; }
     if (!swipePhoto || scene.mode !== 'focused') return;
@@ -3329,11 +3400,13 @@
   lightbox.addEventListener('pointercancel', event => {
     if (viewerOpen) { finishViewerPointer(event, true); return; }
     detailPointer = null;
+    swipeNav = false;
     swipe.cancel(event.pointerId);
   });
   lightbox.addEventListener('lostpointercapture', event => {
     if (viewerOpen) { finishViewerPointer(event, true); return; }
     detailPointer = null;
+    swipeNav = false;
     swipe.cancel(event.pointerId);
   });
 
