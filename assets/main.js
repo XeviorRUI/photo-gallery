@@ -24,6 +24,8 @@
   const SWITCH_MOTION_MS = 680;
   const NAVIGATION_BURST_MS = 200;
   const DIRECT_SWITCH_MAX_MS = 980;
+  const NAV_SPRING_STIFFNESS = 200;
+  const NAV_SPRING_DAMPING = 2 * Math.sqrt(NAV_SPRING_STIFFNESS);
   const LIGHTBOX_WHEEL_STEP = 72;
   const LIGHTBOX_WHEEL_GAP_MS = 110;
   const MOTION_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
@@ -235,6 +237,12 @@
   let activeSwitchSteps = 0;
   let pendingNavigationSteps = 0;
   let navigationBurstTimer = null;
+  let navTargetSteps = 0;
+  let navVelocity = 0;
+  let navSegment = null;
+  let navBuild = null;
+  let navRaf = 0;
+  let navLastFrame = 0;
   let lightboxWheelDelta = 0;
   let lightboxWheelDirection = 0;
   let lightboxWheelLastInput = 0;
@@ -2140,6 +2148,13 @@
     if (navigationBurstTimer !== null) clearTimeout(navigationBurstTimer);
     navigationBurstTimer = null;
     pendingNavigationSteps = 0;
+    if (navRaf) cancelAnimationFrame(navRaf);
+    navRaf = 0;
+    navLastFrame = 0;
+    navTargetSteps = 0;
+    navVelocity = 0;
+    navBuild = null;
+    navSegment = null;
     activeSwitchSteps = 0;
     lightboxWheelDelta = 0;
     lightboxWheelDirection = 0;
@@ -2164,6 +2179,260 @@
       SWITCH_MOTION_MS + Math.log2(distance) * 120);
   }
 
+  function stopNavigationFrame() {
+    if (navRaf) cancelAnimationFrame(navRaf);
+    navRaf = 0;
+  }
+
+  function finishNavigationMotion() {
+    stopNavigationFrame();
+    navSegment = null;
+    navBuild = null;
+    navTargetSteps = 0;
+    navVelocity = 0;
+    navLastFrame = 0;
+    activeSwitchSteps = 0;
+    if (scene.mode !== 'switching') return;
+    scene.set('focused');
+    stage.dataset.mode = scene.mode;
+    scheduleCloseCoverCapture(scene.token);
+    pruneImages();
+    cancelMetaSwap();
+    if (activeIndex >= 0) updateLightboxMeta(items[activeIndex]);
+    if (activeOverlayRect) anchorLightboxInfo(activeOverlayRect);
+    lightbox.classList.remove('is-meta-swapping');
+    primeCloseView();
+  }
+
+  function startNavigationMotion() {
+    if (viewerOpen || reducedMotion || navSegment || navBuild) return;
+    if (!navTargetSteps) {
+      if (scene.mode === 'switching') finishNavigationMotion();
+      return;
+    }
+    if (scene.mode !== 'focused' && scene.mode !== 'switching') return;
+    const build = { dir: Math.sign(navTargetSteps) };
+    navBuild = build;
+    void buildNavigationSegment(build);
+  }
+
+  function restoreNavigationSegment(segment) {
+    if (!segment || navSegment !== segment) return;
+    cancelAnimations(segment.animations);
+    navSegment = null;
+    setWallState(segment.previousCamera);
+    setOverlayRect(segment.previousOverlay, segment.previousFloatRect);
+    setOverlayDepth(segment.previousOverlay, 'float');
+    segment.previousOverlay.style.opacity = '1';
+    segment.previousOverlay.tabIndex = 0;
+    segment.previousOverlay.classList.remove('outgoing');
+    showBrick(segment.nextPlacement.brick);
+    disposeOverlay(segment.incomingOverlay);
+    if (activeIndex >= 0) beginMetaSwap(items[activeIndex], segment.previousFloatRect);
+  }
+
+  function seekNavigationSegment(segment, progress) {
+    segment.progress = progress;
+    const time = Math.max(0, Math.min(1, progress)) * SWITCH_MOTION_MS;
+    segment.animations.forEach(function (animation) {
+      try { animation.currentTime = time; } catch (_) {}
+    });
+    ensureVisibleForCameras([currentCamera()].concat(segment.pinned));
+  }
+
+  function commitNavigationSegment(segment) {
+    if (!segment || navSegment !== segment) return;
+    const previousOverlay = segment.previousOverlay;
+    const incomingOverlay = segment.incomingOverlay;
+    const hadFocus = segment.previousHadFocus || previousOverlay.contains(document.activeElement);
+    cancelAnimations(segment.animations);
+    navSegment = null;
+    setWallState(segment.nextCamera);
+    setOverlayRect(incomingOverlay, segment.nextFloatRect);
+    setOverlayDepth(incomingOverlay, 'float');
+    incomingOverlay.style.opacity = '1';
+    previousOverlay.style.opacity = '0';
+    hideBrick(segment.nextPlacement.brick);
+    disposeOverlay(previousOverlay);
+    incomingOverlay.classList.remove('incoming');
+
+    activeIndex = segment.nextIndex;
+    activeOrderPos = segment.nextOrderPos;
+    activePlacement = segment.nextPlacement;
+    activeCamera = segment.nextCamera;
+    activeOverlay = incomingOverlay;
+    activeOverlayRect = segment.nextFloatRect;
+    rebaseActiveToMiddleCycle();
+    ensureVisibleForCameras([activeCamera, wallCameraForPlacement(activePlacement)]);
+    navTargetSteps -= segment.dir;
+    activeSwitchSteps = 0;
+    stage.dataset.mode = scene.mode;
+    scheduleCloseCoverCapture(scene.token);
+    pruneImages();
+    syncPhotoURL(activeIndex);
+    if (hadFocus) incomingOverlay.focus({ preventScroll: true });
+    if (navTargetSteps) startNavigationMotion();
+    else finishNavigationMotion();
+  }
+
+  function stepNavigationMotion(now) {
+    navRaf = 0;
+    const segment = navSegment;
+    if (!segment) return;
+    const elapsed = Math.max(0.001, Math.min(0.032, (now - navLastFrame) / 1000));
+    navLastFrame = now;
+    let localVelocity = navVelocity * segment.dir;
+    const goal = Math.max(0, navTargetSteps * segment.dir);
+    const half = elapsed / 2;
+    for (let i = 0; i < 2; i++) {
+      const acceleration = NAV_SPRING_STIFFNESS * (goal - segment.progress)
+        - NAV_SPRING_DAMPING * localVelocity;
+      localVelocity += acceleration * half;
+      segment.progress += localVelocity * half;
+    }
+    navVelocity = localVelocity * segment.dir;
+
+    if (segment.progress >= 1) {
+      seekNavigationSegment(segment, 1);
+      commitNavigationSegment(segment);
+      return;
+    }
+    if (segment.progress <= 0
+      || (goal === 0 && segment.progress <= 0.001 && Math.abs(localVelocity) < 0.25)) {
+      if (navTargetSteps * segment.dir < 0) {
+        seekNavigationSegment(segment, 0);
+        restoreNavigationSegment(segment);
+        if (navTargetSteps) startNavigationMotion();
+        else finishNavigationMotion();
+        return;
+      }
+      if (navTargetSteps === 0) {
+        seekNavigationSegment(segment, 0);
+        restoreNavigationSegment(segment);
+        navVelocity = 0;
+        finishNavigationMotion();
+        return;
+      }
+      segment.progress = 0;
+    }
+    if (goal === 1 && segment.progress >= 0.999 && Math.abs(localVelocity) < 0.25) {
+      seekNavigationSegment(segment, 1);
+      commitNavigationSegment(segment);
+      return;
+    }
+    seekNavigationSegment(segment, segment.progress);
+    navRaf = requestAnimationFrame(stepNavigationMotion);
+  }
+
+  async function buildNavigationSegment(build) {
+    if (viewerOpen || reducedMotion) {
+      if (navBuild === build) navBuild = null;
+      return;
+    }
+    if (scene.mode !== 'focused' && scene.mode !== 'switching') {
+      if (navBuild === build) navBuild = null;
+      return;
+    }
+    const dir = build.dir;
+    const nextPlacement = placementAfterSteps(activePlacement, dir);
+    if (!nextPlacement || activeIndex < 0) {
+      navBuild = null;
+      finishNavigationMotion();
+      return;
+    }
+    const nextOrderPos = wrappedOrderPos(activeOrderPos + dir * rowStride);
+    const nextIndex = displayOrder[nextOrderPos];
+    preloadHdr(nextIndex);
+    const token = sceneStart('switching');
+    let loadedImage;
+    try {
+      loadedImage = await previewPhoto(nextIndex, nextPlacement.brick);
+    } catch (_) {
+      if (navBuild === build) navBuild = null;
+      if (token === scene.token && scene.mode === 'switching') finishNavigationMotion();
+      return;
+    }
+    if (token !== scene.token || scene.mode !== 'switching' || navBuild !== build) return;
+    if (Math.sign(navTargetSteps) !== dir || !navTargetSteps) {
+      navBuild = null;
+      if (navTargetSteps) startNavigationMotion();
+      else finishNavigationMotion();
+      return;
+    }
+
+    const previousPlacement = activePlacement;
+    const previousCamera = activeCamera;
+    const previousOverlay = activeOverlay;
+    const previousHadFocus = previousOverlay.contains(document.activeElement);
+    const previousFloatRect = activeOverlayRect;
+    const nextCamera = cameraForPlacement(nextPlacement);
+    const wallBefore = wallCameraForPlacement(previousPlacement);
+    const wallAfter = wallCameraForPlacement(nextPlacement);
+    const pinned = [previousCamera, nextCamera, wallBefore, wallAfter];
+    const previousLandingRect = rectForPlacement(previousPlacement, nextCamera);
+    const nextStartingRect = rectForPlacement(nextPlacement, previousCamera);
+    const nextFloatRect = floatingRect(nextPlacement, nextCamera);
+    beginMetaSwap(items[nextIndex], nextFloatRect);
+    await prepareWallForCameras(pinned);
+    if (token !== scene.token || scene.mode !== 'switching' || navBuild !== build) return;
+    if (Math.sign(navTargetSteps) !== dir || !navTargetSteps) {
+      navBuild = null;
+      if (navTargetSteps) startNavigationMotion();
+      else finishNavigationMotion();
+      return;
+    }
+
+    const incomingOverlay = createOverlay(nextIndex, loadedImage, nextStartingRect);
+    incomingOverlay.style.opacity = '0';
+    incomingOverlay.classList.add('incoming');
+    previousOverlay.classList.add('outgoing');
+    previousOverlay.tabIndex = -1;
+    setOverlayDepth(incomingOverlay, 'background');
+    showBrick(previousPlacement.brick);
+
+    const animations = [
+      animateWall(previousCamera, nextCamera, SWITCH_MOTION_MS, pinned),
+      ...animateOverlay(previousOverlay, previousFloatRect, previousLandingRect,
+        'float', 'clear', SWITCH_MOTION_MS),
+      animateOverlayHandoff(previousOverlay, SWITCH_MOTION_MS),
+      ...animateOverlay(incomingOverlay, nextStartingRect, nextFloatRect,
+        'background', 'float', SWITCH_MOTION_MS),
+      animateOverlayReveal(incomingOverlay, SWITCH_MOTION_MS),
+    ];
+    animations.forEach(function (animation) {
+      animation.effect.updateTiming({
+        duration: SWITCH_MOTION_MS,
+        easing: 'linear',
+        fill: 'both',
+      });
+      animation.pause();
+      animation.currentTime = 0;
+      scene.animations.add(animation);
+      animation.finished.catch(function () {});
+    });
+    navBuild = null;
+    navSegment = {
+      dir: dir,
+      token: token,
+      progress: 0,
+      animations: animations,
+      previousOverlay: previousOverlay,
+      incomingOverlay: incomingOverlay,
+      previousPlacement: previousPlacement,
+      previousCamera: previousCamera,
+      previousFloatRect: previousFloatRect,
+      previousHadFocus: previousHadFocus,
+      nextPlacement: nextPlacement,
+      nextIndex: nextIndex,
+      nextOrderPos: nextOrderPos,
+      nextCamera: nextCamera,
+      nextFloatRect: nextFloatRect,
+      pinned: pinned,
+    };
+    navLastFrame = performance.now();
+    if (!navRaf) navRaf = requestAnimationFrame(stepNavigationMotion);
+  }
+
   function flushNavigationInput() {
     navigationBurstTimer = null;
     if (scene.mode !== 'focused' || !pendingNavigationSteps) return;
@@ -2181,6 +2450,12 @@
     if (items.length < 2 || (direction !== -1 && direction !== 1)) return;
     if (viewerOpen && viewerZoom > 1.0001) return;
     if (scene.mode !== 'focused' && scene.mode !== 'switching') return;
+    if (!viewerOpen && !reducedMotion) {
+      navTargetSteps += direction;
+      pruneImages();
+      startNavigationMotion();
+      return;
+    }
     pendingNavigationSteps += direction;
     navigationDirection = direction;
     pruneImages();
