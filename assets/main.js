@@ -2163,7 +2163,8 @@
         finishOverlayLoading(loadingOverlay, itemIndex, loadedImage);
         if (token === scene.token) {
           lightbox.removeAttribute('aria-busy');
-          $('#lbStatus').textContent = '';
+          if (scene.mode === 'focused' && activeIndex === itemIndex) announceCurrentPhoto();
+          else $('#lbStatus').textContent = '';
         }
       }).catch(function () {
         if (token !== scene.token || !loadingOverlay.isConnected) return;
@@ -2194,6 +2195,7 @@
     stage.dataset.mode = scene.mode;
     syncPhotoURL(itemIndex);
     primeCloseView();
+    if (activeOverlay && !activeOverlay.classList.contains('is-loading')) announceCurrentPhoto();
   }
 
   function clearNavigationInput() {
@@ -2215,6 +2217,13 @@
 
   function wrappedOrderPos(orderPos) {
     return ((orderPos % items.length) + items.length) % items.length;
+  }
+
+  function announceCurrentPhoto() {
+    if (activeIndex < 0 || !items[activeIndex]) return;
+    const title = items[activeIndex].title || 'Untitled';
+    const position = wrappedOrderPos(activeOrderPos) + 1;
+    $('#lbStatus').textContent = title + '. Photograph ' + position + ' of ' + items.length + '.';
   }
 
   function placementAfterSteps(placement, steps) {
@@ -2254,6 +2263,7 @@
     if (activeIndex >= 0) updateLightboxMeta(items[activeIndex]);
     if (activeOverlayRect) anchorLightboxInfo(activeOverlayRect);
     lightbox.classList.remove('is-meta-swapping');
+    announceCurrentPhoto();
     primeCloseView();
   }
 
@@ -2514,7 +2524,10 @@
     pendingNavigationSteps += direction;
     navigationDirection = direction;
     pruneImages();
-    if (scene.mode === 'focused') scheduleNavigationFlight();
+    if (scene.mode === 'focused') {
+      if (reducedMotion) flushNavigationInput();
+      else scheduleNavigationFlight();
+    }
   }
 
   async function navigate(steps) {
@@ -2618,7 +2631,10 @@
     pruneImages();
     stage.dataset.mode = scene.mode;
     syncPhotoURL(nextIndex);
-    if (!pendingNavigationSteps) primeCloseView();
+    if (!pendingNavigationSteps) {
+      primeCloseView();
+      announceCurrentPhoto();
+    }
     if (previousHadFocus) incomingOverlay.focus({ preventScroll: true });
     flushNavigationInput();
   }
@@ -2702,7 +2718,10 @@
     scheduleCloseCoverCapture(token);
     pruneImages();
     syncPhotoURL(nextIndex);
-    if (!pendingNavigationSteps) primeCloseView();
+    if (!pendingNavigationSteps) {
+      primeCloseView();
+      announceCurrentPhoto();
+    }
     if (previousHadFocus) incomingOverlay.focus({ preventScroll: true });
     flushNavigationInput();
   }
