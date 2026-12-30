@@ -403,34 +403,16 @@ button {
 .focus-photo.is-loading img { visibility: hidden; }
 .focus-loading {
   position: absolute;
-  inset: 0;
-  z-index: 4;
-  display: grid;
-  place-items: center;
+  z-index: 6;
+  transform: translate(-50%, -50%);
+  color: #fff;
+  font: 15px/1.4 "Source Serif 4", Georgia, serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65), 0 0 12px rgba(0, 0, 0, 0.3);
   pointer-events: none;
 }
-.focus-loading-badge {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 20px;
-  border-radius: 16px;
-  background: rgba(14, 16, 15, 0.68);
-  color: #fff;
-  font: 13px/1.4 "Source Serif 4", Georgia, serif;
-  letter-spacing: 0.04em;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.24);
-}
-.focus-loading-spinner {
-  width: 24px;
-  height: 24px;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: focus-loading-spin 0.9s linear infinite;
-}
-@keyframes focus-loading-spin { to { transform: rotate(360deg); } }
+.lightbox.is-viewer .focus-loading { display: none; }
 
 /* Full-screen image viewer: the photograph fits the viewport while the
    existing detail chrome stays available above a black stage. */
@@ -737,7 +719,6 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; stroke: transparen
   .focus-photo.is-hdr-closing > img:not(.focus-hdr),
   .focus-photo.is-hdr-closing img.focus-hdr,
   .chrome-tint { transition: none; }
-  .focus-loading-spinner { animation: none; }
 }
 
 @media (max-width: 720px) {

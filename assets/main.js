@@ -1209,6 +1209,7 @@
 
   function disposeOverlay(overlay) {
     if (!overlay) return;
+    detachOverlayLoading(overlay);
     // Detach the decoded surfaces before dropping the nodes; Safari otherwise
     // keeps full-resolution HDR/detail tiles alive after long sessions.
     overlay.querySelectorAll('img').forEach(function (image) {
@@ -1834,26 +1835,53 @@
     if (!loadedImage) {
       overlay.classList.add('is-loading');
       overlay.style.backgroundColor = tone(itemIndex);
-      const loading = document.createElement('span');
-      loading.className = 'focus-loading';
-      loading.setAttribute('role', 'status');
-      const badge = document.createElement('span');
-      badge.className = 'focus-loading-badge';
-      const spinner = document.createElement('span');
-      spinner.className = 'focus-loading-spinner';
-      spinner.setAttribute('aria-hidden', 'true');
-      const label = document.createElement('span');
-      label.textContent = 'Loading photograph…';
-      badge.appendChild(spinner);
-      badge.appendChild(label);
-      loading.appendChild(badge);
-      overlay.appendChild(loading);
-      overlay.loadingIndicator = loading;
     }
     focusLayer.appendChild(overlay);
     setOverlayRect(overlay, rect);
     if (loadedImage) upgradeOverlay(overlay, itemIndex);
+    else attachOverlayLoading(overlay);
     return overlay;
+  }
+
+  function positionOverlayLoading(overlay) {
+    const indicator = overlay && overlay.loadingIndicator;
+    if (!overlay || !indicator || !overlay.isConnected || !indicator.isConnected) return false;
+    const rect = overlay.getBoundingClientRect();
+    const layer = focusLayer.getBoundingClientRect();
+    indicator.style.left = (rect.left + rect.width / 2 - layer.left) + 'px';
+    indicator.style.top = (rect.top + rect.height / 2 - layer.top) + 'px';
+    return true;
+  }
+
+  function followOverlayLoading(overlay) {
+    if (!positionOverlayLoading(overlay)) return;
+    overlay.loadingFrame = requestAnimationFrame(function () {
+      overlay.loadingFrame = 0;
+      if (!overlay.isConnected || !overlay.loadingIndicator) return;
+      followOverlayLoading(overlay);
+    });
+  }
+
+  function attachOverlayLoading(overlay) {
+    if (!overlay || !overlay.classList.contains('is-loading') || overlay.loadingIndicator) return;
+    const indicator = document.createElement('span');
+    indicator.className = 'focus-loading';
+    indicator.textContent = 'Loading...';
+    indicator.setAttribute('aria-hidden', 'true');
+    focusLayer.appendChild(indicator);
+    overlay.loadingIndicator = indicator;
+    overlay.loadingFrame = 0;
+    followOverlayLoading(overlay);
+  }
+
+  function detachOverlayLoading(overlay) {
+    if (!overlay) return;
+    if (overlay.loadingFrame) cancelAnimationFrame(overlay.loadingFrame);
+    overlay.loadingFrame = 0;
+    if (overlay.loadingIndicator) {
+      overlay.loadingIndicator.remove();
+      overlay.loadingIndicator = null;
+    }
   }
 
   function loadOverlayImage(overlay, itemIndex) {
@@ -1871,10 +1899,7 @@
     image.src = loadedImage.currentSrc || loadedImage.src || items[itemIndex].file;
     overlay.classList.remove('is-loading');
     overlay.style.backgroundColor = '';
-    if (overlay.loadingIndicator) {
-      overlay.loadingIndicator.remove();
-      overlay.loadingIndicator = null;
-    }
+    detachOverlayLoading(overlay);
     upgradeOverlay(overlay, itemIndex);
   }
 
@@ -2739,6 +2764,7 @@
     const displayedCamera = interrupted ? currentCamera() : null;
     const displayedRect = interrupted && activeOverlay ? activeOverlay.getBoundingClientRect() : null;
     finishViewerTransition();
+    detachOverlayLoading(activeOverlay);
     const closingFromViewer = viewerOpen;
     if (closingFromViewer && activeOverlay) {
       const viewerRect = activeOverlay.getBoundingClientRect();
