@@ -1378,7 +1378,7 @@
     if (!viewerOpen || !viewerFit || !activeOverlay) return;
     if (viewerTransition) return;
     const zoom = Math.max(1, Math.min(VIEWER_MAX_ZOOM, nextZoom));
-    if (Math.abs(zoom - viewerZoom) < 0.0001) {
+    if (Math.abs(zoom - viewerZoom) < 0.000001) {
       clampViewerPan();
       applyViewerOverlay(activeOverlay);
       updateViewerZoomClass();
@@ -1394,14 +1394,23 @@
     updateViewerZoomClass();
   }
 
+  function resetViewerZoom() {
+    if (!viewerOpen || !activeOverlay) return;
+    const resetHadFocus = document.activeElement === $('#lbReset');
+    clearViewerTapTimer();
+    viewerLastTap = null;
+    viewerZoom = 1;
+    viewerPanX = 0;
+    viewerPanY = 0;
+    applyViewerOverlay(activeOverlay);
+    updateViewerZoomClass();
+    $('#lbStatus').textContent = 'Fit to screen.';
+    if (resetHadFocus) activeOverlay.focus({ preventScroll: true });
+  }
+
   function toggleViewerZoomAt(clientX, clientY) {
     if (viewerZoom > 1.01) {
-      viewerZoom = 1;
-      viewerPanX = 0;
-      viewerPanY = 0;
-      applyViewerOverlay(activeOverlay);
-      updateViewerZoomClass();
-      $('#lbStatus').textContent = 'Fit to screen.';
+      resetViewerZoom();
       return;
     }
     zoomViewerAt(clientX, clientY, Math.min(VIEWER_MAX_ZOOM, 2));
@@ -1409,8 +1418,11 @@
   }
 
   function updateViewerZoomClass() {
-    const zoomed = viewerOpen && viewerZoom > 1.0001;
+    const zoomed = viewerOpen && viewerZoom > 1;
     lightbox.classList.toggle('is-viewer-zoomed', zoomed);
+    if (!zoomed && document.activeElement === $('#lbReset') && activeOverlay) {
+      activeOverlay.focus({ preventScroll: true });
+    }
     if (!zoomed || !activeOverlay) return;
     const focused = document.activeElement;
     if (focused && ((lbRating && lbRating.contains(focused))
@@ -2591,7 +2603,7 @@
 
   function requestNavigation(direction) {
     if (items.length < 2 || (direction !== -1 && direction !== 1)) return;
-    if (viewerOpen && viewerZoom > 1.0001) return;
+    if (viewerOpen && viewerZoom > 1) return;
     if (scene.mode !== 'focused' && scene.mode !== 'switching') return;
     if (!viewerOpen && !reducedMotion) {
       navTargetSteps += direction;
@@ -3424,7 +3436,11 @@
 
   /* ---------- Lightbox and resize events ---------- */
   $('#lbClose').addEventListener('click', function () {
-    if (viewerOpen) exitViewer(); else closePhoto();
+    closePhoto();
+  });
+  $('#lbReset').addEventListener('click', function () {
+    if (!viewerOpen || viewerZoom <= 1) return;
+    resetViewerZoom();
   });
   $('#lbPrev').addEventListener('click', function () {
     if (performance.now() < suppressNavClickUntil) { suppressNavClickUntil = 0; return; }
@@ -3580,10 +3596,7 @@
         const centerX = vw / 2;
         const centerY = (uiVh || vh) / 2;
         if (event.key === '0') {
-          viewerZoom = 1; viewerPanX = 0; viewerPanY = 0;
-          applyViewerOverlay(activeOverlay);
-          updateViewerZoomClass();
-          $('#lbStatus').textContent = 'Fit to screen.';
+          resetViewerZoom();
         } else if (event.key === '+' || event.key === '=') {
           zoomViewerAt(centerX, centerY, viewerZoom * 1.5);
         } else {
@@ -3592,7 +3605,11 @@
         return;
       }
       if (event.key === 'Tab') {
-        const controls = [...lightbox.querySelectorAll('button, a[href], [tabindex="0"]')].filter(el => !el.hidden);
+        const controls = [...lightbox.querySelectorAll('button, a[href], [tabindex="0"]')].filter(function (el) {
+          if (el.hidden) return false;
+          const style = getComputedStyle(el);
+          return style.display !== 'none' && style.visibility !== 'hidden';
+        });
         const current = controls.indexOf(document.activeElement);
         event.preventDefault();
         controls[GalleryLayout.mod(current + (event.shiftKey ? -1 : 1), controls.length)].focus();

@@ -538,6 +538,28 @@ button {
 .lb-btn:hover { background: var(--soft-surface-hover); }
 .lb-btn:active { transform: scale(0.94); }
 .lb-close { top: 22px; right: 24px; }
+.lb-reset {
+  top: 26px;
+  right: 82px;
+  width: auto;
+  min-width: 46px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  transition: opacity 0.2s ease, background 0.15s ease, transform 0.15s ease;
+}
+.lightbox.is-ready .lb-reset {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.lightbox.is-ready.is-viewer.is-viewer-zoomed .lb-reset {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
 
 /* Rating sits in the empty band between the top controls and the photo. */
 .lb-rating {
@@ -758,8 +780,9 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; stroke: transparen
   .lb-nav:hover, .lb-nav:active { background: transparent; transform: none; }
   .lb-prev { left: 0; }
   .lb-next { right: 0; }
-  .lb-close { top: 12px; right: 14px; }
-  .lb-star { width: 42px; height: 42px; }
+.lb-close { top: 12px; right: 14px; }
+.lb-reset { top: 17px; right: 70px; min-width: 42px; height: 36px; padding: 0 10px; font-size: 11px; }
+.lb-star { width: 42px; height: 42px; }
   .lb-info { padding: 12px 16px 20px; gap: 8px; }
   .lb-title { font-size: 19px; }
   .hint { display: none; }
