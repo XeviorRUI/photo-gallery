@@ -26,6 +26,7 @@
   const DIRECT_SWITCH_MAX_MS = 980;
   const NAV_SPRING_STIFFNESS = 200;
   const NAV_SPRING_DAMPING = 2 * Math.sqrt(NAV_SPRING_STIFFNESS);
+  const DETAIL_FADE_MS = 450;
   const LIGHTBOX_WHEEL_STEP = 72;
   const LIGHTBOX_WHEEL_GAP_MS = 110;
   const MOTION_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
@@ -1121,12 +1122,9 @@
     const current = () => overlay.isConnected && overlay.sdrRequest === request;
     loadDetailImage(src, signal).then(function (url) {
       if (!current()) { URL.revokeObjectURL(url); return; }
-      const previousUrl = overlay.detailUrl;
-      overlay.detailUrl = url;
-      const image = overlay.querySelector('img');
-      if (image) image.src = url;
-      retireObjectUrl(previousUrl, image);
-      request.applied = true;
+      if (!overlay.detailUrls) overlay.detailUrls = new Set();
+      overlay.detailUrls.add(url);
+      revealDetailLayer(overlay, request, url, true);
     }).catch(function (error) {
       if (!current()) return;
       if (error && error.name === 'AbortError') { overlay.sdrRequest = null; return; }
@@ -1134,18 +1132,74 @@
       // the loader; that path holds a decoded image, but only as a fallback.
       loadForeground(src, signal).then(function (image) {
         if (!current()) return;
-        const previousUrl = overlay.detailUrl;
-        overlay.detailUrl = null;
-        const target = overlay.querySelector('img');
-        if (target) target.src = image.currentSrc || image.src;
-        retireObjectUrl(previousUrl, target);
-        request.applied = true;
+        revealDetailLayer(overlay, request, image.currentSrc || image.src, false);
       }).catch(function (fallback) {
         if (!current()) return;
         overlay.sdrRequest = null;
         if (fallback && fallback.name === 'AbortError') return;
         $('#lbStatus').textContent = 'Full resolution unavailable; showing preview.';
       });
+    });
+  }
+
+  function revealDetailLayer(overlay, request, src, revoke) {
+    const image = overlay.querySelector('img');
+    if (!image || !overlay.isConnected || overlay.sdrRequest !== request) {
+      if (revoke) {
+        URL.revokeObjectURL(src);
+        if (overlay.detailUrls) overlay.detailUrls.delete(src);
+      }
+      return;
+    }
+    const layer = document.createElement('img');
+    layer.className = 'focus-detail';
+    layer.alt = '';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.draggable = false;
+    layer.decoding = 'async';
+    layer.src = src;
+    overlay.appendChild(layer);
+    let timer = 0;
+    let finished = false;
+    const finish = function () {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (!overlay.isConnected || overlay.sdrRequest !== request) {
+        layer.remove();
+        if (revoke) {
+          URL.revokeObjectURL(src);
+          if (overlay.detailUrls) overlay.detailUrls.delete(src);
+        }
+        return;
+      }
+      image.src = src;
+      overlay.querySelectorAll('img.focus-detail').forEach(function (element) {
+        if (element !== layer) element.remove();
+      });
+      if (overlay.detailUrls) {
+        overlay.detailUrls.forEach(function (oldUrl) {
+          if (oldUrl === src) return;
+          retireObjectUrl(oldUrl, image);
+          overlay.detailUrls.delete(oldUrl);
+        });
+      }
+      layer.remove();
+      request.applied = true;
+    };
+    const wait = duration(DETAIL_FADE_MS);
+    if (!wait) {
+      layer.style.opacity = '1';
+      finish();
+      return;
+    }
+    requestAnimationFrame(function () {
+      if (!overlay.isConnected || overlay.sdrRequest !== request) {
+        finish();
+        return;
+      }
+      layer.classList.add('is-visible');
+      timer = setTimeout(finish, DETAIL_FADE_MS + 30);
     });
   }
 
@@ -1195,9 +1249,9 @@
   }
 
   function releaseOverlayDetail(overlay) {
-    if (!overlay || !overlay.detailUrl) return;
-    URL.revokeObjectURL(overlay.detailUrl);
-    overlay.detailUrl = null;
+    if (!overlay || !overlay.detailUrls) return;
+    overlay.detailUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+    overlay.detailUrls.clear();
   }
 
   function retireObjectUrl(url, image) {
@@ -1898,7 +1952,6 @@
     if (!image) return;
     image.src = loadedImage.currentSrc || loadedImage.src || items[itemIndex].file;
     overlay.classList.remove('is-loading');
-    overlay.style.backgroundColor = '';
     detachOverlayLoading(overlay);
     upgradeOverlay(overlay, itemIndex);
   }

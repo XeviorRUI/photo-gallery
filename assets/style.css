@@ -400,7 +400,7 @@ button {
   user-select: none;
 }
 .focus-photo:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.focus-photo.is-loading img { visibility: hidden; }
+.focus-photo.is-loading img { visibility: hidden; opacity: 0; }
 .focus-loading {
   position: absolute;
   z-index: 6;
@@ -474,11 +474,22 @@ button {
   height: 100%;
   object-fit: cover;
   border-radius: 0;
+  opacity: 1;
+  transition: opacity 0.45s ease;
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
   user-select: none;
 }
 .focus-photo > img:not(.focus-hdr) { z-index: 2; }
+.focus-photo img.focus-detail {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+.focus-photo img.focus-detail.is-visible { opacity: 1; }
 .focus-photo img.focus-hdr {
   position: absolute;
   inset: 0;
@@ -718,6 +729,8 @@ html.hdr-display .lb-star.is-preview svg { fill: transparent; stroke: transparen
   .focus-photo.is-hdr-applied > img:not(.focus-hdr),
   .focus-photo.is-hdr-closing > img:not(.focus-hdr),
   .focus-photo.is-hdr-closing img.focus-hdr,
+  .focus-photo img,
+  .focus-photo img.focus-detail,
   .chrome-tint { transition: none; }
 }
 
