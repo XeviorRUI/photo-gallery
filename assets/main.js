@@ -26,7 +26,6 @@
   const DIRECT_SWITCH_MAX_MS = 980;
   const NAV_SPRING_STIFFNESS = 200;
   const NAV_SPRING_DAMPING = 2 * Math.sqrt(NAV_SPRING_STIFFNESS);
-  const NAV_MAX_SPEED = 3;
   const LIGHTBOX_WHEEL_STEP = 72;
   const LIGHTBOX_WHEEL_GAP_MS = 110;
   const MOTION_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
@@ -2344,7 +2343,6 @@
       const acceleration = NAV_SPRING_STIFFNESS * (goal - segment.progress)
         - NAV_SPRING_DAMPING * localVelocity;
       localVelocity += acceleration * half;
-      localVelocity = Math.max(-NAV_MAX_SPEED, Math.min(NAV_MAX_SPEED, localVelocity));
       segment.progress += localVelocity * half;
     }
     navVelocity = localVelocity * segment.dir;
