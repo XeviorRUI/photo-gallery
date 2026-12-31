@@ -71,7 +71,7 @@
 
 * { box-sizing: border-box; }
 img { image-orientation: from-image; }
-html, body { height: 100%; }
+html, body { height: 100%; touch-action: pan-y; }
 
 body {
   margin: 0;
@@ -824,4 +824,5 @@ html.touch-ui .lb-nav {
   transform: none;
 }
 html.touch-ui .lb-nav:hover, html.touch-ui .lb-nav:active { transform: none; }
-.lightbox { touch-action: pan-y pinch-zoom; }
+.lightbox { touch-action: pan-y; }
+.lightbox.is-viewer { touch-action: none; }

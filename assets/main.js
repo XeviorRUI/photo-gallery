@@ -3734,6 +3734,9 @@
   }
   window.addEventListener('resize', handleResize);
   window.addEventListener('orientationchange', handleResize);
+  ['gesturestart', 'gesturechange'].forEach(function (name) {
+    document.addEventListener(name, function (event) { event.preventDefault(); }, { passive: false });
+  });
   if (behindChrome && window.visualViewport) {
     window.visualViewport.addEventListener('resize', handleVisualResize);
   }
